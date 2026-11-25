@@ -236,6 +236,17 @@ RUN chmod +x /scripts/init/package.sh && /scripts/init/package.sh \
 
 FROM alpine:latest AS final
 
+# The archive is named after ffmpeg_version in ffmpeg-base.dockerfile
+# (scripts/init/package.sh builds the name). It used to be spelled out
+# here as well, so a version bump that missed this line broke the build
+# at the very last step. The glob takes whatever version the build
+# produced. A wildcard COPY that matches nothing still succeeds, so the
+# RUN below insists on exactly one archive: none, or a stale second one
+# from another version, stops the build here.
+COPY --from=linux /output/ffmpeg-*-linux-x86_64.tar.gz /build/
+RUN set -- /build/ffmpeg-*-linux-x86_64.tar.gz && [ "$#" -eq 1 ] && [ -f "$1" ] \
+    || { echo "expected exactly one ffmpeg archive, found: $*" >&2; exit 1; }
+
 # Take the Alpine branch's current package fixes. alpine:latest is only
 # rebuilt now and then, so its zlib can lag behind a published fix (Trivy
 # flagged CVE-2026-4738 on every v1.0.46 image: zlib 1.3.2-r1 while 3.24
@@ -252,18 +263,15 @@ FROM alpine:latest AS final
 # it; CI passes a value that differs for every run, so the upgrade runs
 # again each time. A local build has to pass its own (any new value), or it
 # gets the layer it built before.
+#
+# After the archive, not before it. This layer is new on every CI run. Under
+# the COPY it gave the COPY a new parent each time, so the COPY's record in
+# the cache CI imports from the published image never matched, and BuildKit
+# rebuilt the whole build stage on every runner without a local copy of it:
+# the v1.0.50 release run compiled all seven platforms again, 2.5 to 3.5
+# hours each, where the v1.0.49 run replayed them in 3 minutes. With the
+# archive first, its layer is replayed from that cache and only this one runs.
 ARG ALPINE_REFRESH=local
 RUN echo "alpine packages as of build ${ALPINE_REFRESH}" && apk upgrade --no-cache
-
-# The archive is named after ffmpeg_version in ffmpeg-base.dockerfile
-# (scripts/init/package.sh builds the name). It used to be spelled out
-# here as well, so a version bump that missed this line broke the build
-# at the very last step. The glob takes whatever version the build
-# produced. A wildcard COPY that matches nothing still succeeds, so the
-# RUN below insists on exactly one archive: none, or a stale second one
-# from another version, stops the build here.
-COPY --from=linux /output/ffmpeg-*-linux-x86_64.tar.gz /build/
-RUN set -- /build/ffmpeg-*-linux-x86_64.tar.gz && [ "$#" -eq 1 ] && [ -f "$1" ] \
-    || { echo "expected exactly one ffmpeg archive, found: $*" >&2; exit 1; }
 
 CMD ["sh", "-c", "cp /build/ffmpeg-*-linux-x86_64.tar.gz /output"]
