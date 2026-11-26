@@ -812,6 +812,44 @@ jobs:
           done
           ls -lh release/
 
+      # What Verify RC ran is the release candidate; nothing verifies the
+      # release itself (on a push to master Verify RC skips its verify job).
+      # That is sound only while the release run replays the candidate's
+      # build layers, so that every archive is the candidate's, byte for
+      # byte. This step says whether that is so: it compares each archive's
+      # digest with the candidate's manifest. It reports and never fails: a
+      # difference is a warning that names the archives nobody has verified.
+      # v1.0.50 was such a release: all seven were compiled again by the
+      # release run and were checked by hand afterwards.
+      - name: Compare the archives with the verified release candidate
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          VERSION="${{ needs.detect-changes.outputs.version }}"
+          mkdir -p rc-manifest
+          if ! gh release download "${VERSION}-rc" --repo "${GITHUB_REPOSITORY}" \
+                 --pattern manifest.json --dir rc-manifest 2>/dev/null; then
+            echo "::warning::no ${VERSION}-rc manifest to compare with: these archives were not verified as a release candidate"
+            exit 0
+          fi
+          same=0; other=0
+          for f in release/ffmpeg-*; do
+            [[ -f "$f" ]] || continue
+            name=$(basename "$f")
+            rc_name="${name/-${VERSION}./-${VERSION}-rc.}"
+            want=$(jq -r --arg n "$rc_name" '.assets[] | select(.name == $n) | .sha256' rc-manifest/manifest.json)
+            got=$(sha256sum "$f" | cut -d' ' -f1)
+            if [[ -n "$want" && "$want" == "$got" ]]; then
+              same=$((same + 1)); echo "identical to the release candidate: ${name}"
+            else
+              other=$((other + 1))
+              echo "::warning::${name} is not the archive Verify RC ran (candidate ${want:-none}, release ${got})"
+            fi
+          done
+          echo "${same} archive(s) identical to ${VERSION}-rc, ${other} not" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Generate per-asset SHA256, manifest and signature
         env:
           GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}

@@ -4,6 +4,10 @@
 
 ### Unreleased
 
+- CI: the release job reports whether each archive is byte for byte the one
+  the release candidate carried (a warning, never a failure). Verify RC tests
+  the candidate and not the release, so this is what says the tests cover
+  what is published.
 - **FFmpeg 9.0.2 → 9.1.** Built from the release tarball, so `ffmpeg
   -version` says `9.1`. **The archives are now named `ffmpeg-9.1-<platform>…`**
   (they were `ffmpeg-9.0-…`): a download that names the full file has to
