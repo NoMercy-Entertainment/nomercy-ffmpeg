@@ -165,6 +165,21 @@ jobs:
                   --arg ext "${EXT[$p]}" \
                   --arg kind "${KIND[$p]}" \
                   '{platform:$platform, os:$os, ext:$ext, kind:$kind}')")
+                # linux-aarch64 links the host's glibc, like linux-x86_64, and
+                # its smoke entry above runs on an x86_64 runner that cannot
+                # execute it. A second entry puts the archive on GitHub's ARM
+                # runner (real ARM hardware, free for a public repository),
+                # where the smoke-test job runs tests/lib/glibc-hosts.sh for
+                # this kind instead of smoke.sh: the archive must start and
+                # transcribe on Ubuntu 22.04 (glibc 2.35), Debian 12 and newer.
+                if [[ "$p" == linux-aarch64 ]]; then
+                  entries+=("$(jq -nc \
+                    --arg platform "$p" \
+                    --arg os ubuntu-24.04-arm \
+                    --arg ext "${EXT[$p]}" \
+                    --arg kind glibc-hosts \
+                    '{platform:$platform, os:$os, ext:$ext, kind:$kind}')")
+                fi
               done < <(echo "${platforms_json}" | jq -r '.[]')
               include_json=$(printf '%s\n' "${entries[@]}" | jq -sc '.')
             fi

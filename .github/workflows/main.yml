@@ -331,6 +331,42 @@ jobs:
           chmod +x tests/lib/glibc-hosts.sh
           tests/lib/glibc-hosts.sh ./ffmpeg "${WHISPER_TEST_MODEL:?}" "${WHISPER_TEST_AUDIO:?}"             "${STEMSPLIT_ASSETS_DIR:?}/spleeter-2stems-f16.gguf" "${STEMSPLIT_ASSETS_DIR:?}/audio/mix.wav"
 
+      # linux-aarch64 has the same floor and the same promise. Its smoke entry
+      # runs on an x86_64 runner, which cannot execute it, so detect-changes
+      # adds a second linux-aarch64 entry of kind glibc-hosts on GitHub's ARM
+      # runner: real ARM hardware, where the containers of the hosts check are
+      # ARM too. The model and the clip are the two files the Linux x64 checks
+      # use, pinned by the same digests. The stemsplit model is not fetched
+      # here; the whisper runs and the encode are what prove the floor.
+      - name: Fetch whisper model and clip (linux-aarch64 glibc hosts)
+        if: matrix.kind == 'glibc-hosts'
+        shell: bash
+        run: |
+          set -euo pipefail
+          A="${RUNNER_TEMP}/whisper-assets"
+          mkdir -p "${A}"
+          fetch() {  # fetch <url> <out> <sha256>
+            curl -fsSL --retry 3 -o "$2" "$1" || { echo "::error::download failed: $1"; return 1; }
+            local got
+            got="$(sha256sum "$2" | cut -d' ' -f1)"
+            [[ "${got}" == "$3" ]] || { echo "::error::$(basename "$2"): expected $3, got ${got}"; return 1; }
+            echo "fetched: $(basename "$2")"
+          }
+          fetch "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin" \
+                "${A}/ggml-base.en.bin" \
+                "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+          fetch "https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.1/samples/jfk.wav" \
+                "${A}/jfk.wav" \
+                "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"
+
+      - name: glibc floor hosts (linux-aarch64)
+        if: matrix.kind == 'glibc-hosts'
+        shell: bash
+        run: |
+          [[ "$(uname -m)" == aarch64 ]] || { echo "::error::this runner is $(uname -m), not aarch64"; exit 1; }
+          chmod +x tests/lib/glibc-hosts.sh
+          tests/lib/glibc-hosts.sh ./ffmpeg "${RUNNER_TEMP}/whisper-assets/ggml-base.en.bin" "${RUNNER_TEMP}/whisper-assets/jfk.wav"
+
       - name: Smoke test (windows)
         if: matrix.kind == 'windows'
         shell: pwsh

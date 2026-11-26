@@ -60,7 +60,13 @@ for arg in "${args[@]}"; do
             pass ;;
     esac
 done
-[[ $depth == 0 && $mode == dynamic && $gomp == 1 && $runtime == 3 ]] || fail 'incomplete/unbalanced runtime scopes'
+# Four: -lstdc++, -lgcc, -lgcc_eh and -lgcc again (libgcc_eh needs libgcc's
+# out-of-line atomics on aarch64).
+[[ $depth == 0 && $mode == dynamic && $gomp == 1 && $runtime == 4 ]] || fail 'incomplete/unbalanced runtime scopes'
+last_runtime=''
+for arg in "${args[@]}"; do case "$arg" in -lgcc|-lgcc_eh) last_runtime=$arg ;; esac; done
+[[ $last_runtime == -lgcc ]] || fail 'libgcc does not follow libgcc_eh'
+pass
 pass
 bash "$link" -o ignored input.o
 while IFS= read -r -d '' arg; do [[ $arg != -lgomp ]] || fail 'OpenMP runtime added without -fopenmp'; done <"$CAPTURE_ARGS"
@@ -99,13 +105,18 @@ case "$mode" in
     static|needed-only) ;;
     interp-only) echo '  INTERP 0x123' ;;
     wrong-loader) echo '[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2bad]' ;;
+    a64-*) echo '[Requesting program interpreter: /lib/ld-linux-aarch64.so.1]' ;;
     *) echo '[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]' ;;
 esac
 case "$mode" in static|interp-only) exit 0 ;; esac
 [[ $mode == no-libc ]] || echo '0x1 (NEEDED) Shared library: [libc.so.6]'
 echo '0x1 (NEEDED) Shared library: [libm.so.6]'
-echo '0x1 (NEEDED) Shared library: [libmvec.so.1]'
-echo '0x1 (NEEDED) Shared library: [ld-linux-x86-64.so.2]'
+case "$mode" in
+    a64-x86-loader) echo '0x1 (NEEDED) Shared library: [ld-linux-x86-64.so.2]' ;;
+    a64-*) echo '0x1 (NEEDED) Shared library: [ld-linux-aarch64.so.1]' ;;
+    *) echo '0x1 (NEEDED) Shared library: [libmvec.so.1]'
+       echo '0x1 (NEEDED) Shared library: [ld-linux-x86-64.so.2]' ;;
+esac
 case "$mode:${4##*/}" in
     codec:ffplay_g) echo '0x1 (NEEDED) Shared library: [libavcodec.so.62]' ;;
     gomp:*) echo '0x1 (NEEDED) Shared library: [libgomp.so.1]' ;;
@@ -118,7 +129,7 @@ fi
 echo "Version needs section '.gnu.version_r':"
 echo '  Name: GLIBC_2.2.5 Flags: none'
 case "$mode" in
-    high-minor) echo '  Name: GLIBC_2.36 Flags: none' ;;
+    high-minor|a64-high-minor) echo '  Name: GLIBC_2.36 Flags: none' ;;
     high-digits) echo '  Name: GLIBC_2.100 Flags: none' ;;
     high-major) echo '  Name: GLIBC_10.0 Flags: none' ;;
     high-patch) echo '  Name: GLIBC_2.35.1 Flags: none' ;;
@@ -153,6 +164,19 @@ reject hardware wrong-loader 'missing Linux x86_64 runtime linker'
 reject hardware no-libc 'missing dynamic base libc'
 for mode in codec gomp cxx unwind; do reject hardware "$mode" 'unexpected shared dependency'; done
 for mode in high-minor high-digits high-major high-patch private; do reject hardware "$mode" 'unsupported glibc requirement'; done
+# linux-aarch64 is the same gate with its own runtime linker: an x86_64
+# program is refused there, and an aarch64 one by the x86_64 gate.
+reject hardware a64-base 'missing Linux x86_64 runtime linker'
+export ARCH=aarch64
+accept hardware a64-base
+[[ $(grep -c 'hardware glibc base runtime only' "$WORK/gate.log") == 3 ]] || fail 'aarch64 optional program was not checked'
+reject hardware base 'missing Linux aarch64 runtime linker'
+reject hardware static 'missing Linux aarch64 runtime linker'
+reject hardware a64-x86-loader 'unexpected shared dependency'
+reject hardware a64-high-minor 'unsupported glibc requirement'
+accept cpu static
+ARCH=riscv64 reject hardware a64-base 'No Linux runtime linker known'
+unset ARCH
 if INFO_MODE=tool-error bash "$gate" hardware "$WORK/build output" >"$WORK/gate.log" 2>&1; then rc=0; else rc=$?; fi
 [[ $rc == 42 ]] || fail 'readelf failure was hidden'
 pass

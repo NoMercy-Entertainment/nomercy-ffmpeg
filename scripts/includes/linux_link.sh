@@ -1,5 +1,5 @@
 #!/bin/bash
-# Linux x86_64 hardware build: static codecs/C++/OpenMP, dynamic glibc base.
+# Linux x86_64 and aarch64: static codecs/C++/OpenMP, dynamic glibc base.
 set -euo pipefail
 # FFmpeg make decorates exported CC with its quiet command printer.
 compiler=${LINUX_LINK_CC:-${CC:-}}
@@ -25,7 +25,11 @@ for arg in "$@"; do
 done
 runtime=(-lstdc++)
 if [[ ${openmp} == 1 ]]; then runtime+=(-lgomp); fi
-runtime+=(-lgcc -lgcc_eh)
+# libgcc a second time, after libgcc_eh: on aarch64 the unwinder in
+# libgcc_eh.a calls the out-of-line atomics (__aarch64_cas8_acq_rel) that
+# live in libgcc.a, and a static archive is read once, in order. On x86_64
+# nothing is left to resolve by then and the repeat takes no member.
+runtime+=(-lgcc -lgcc_eh -lgcc)
 
 # Retain target crt startup objects, but replace compiler-added runtime DSOs.
 exec "${compiler}" -no-pie -nodefaultlibs "${args[@]}" \

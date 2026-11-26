@@ -4,6 +4,48 @@
 
 ### Unreleased
 
+- **Breaking, Linux aarch64:** the `linux-aarch64` archive now uses the host's
+  glibc and needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and newer); it
+  is no longer a fully static executable. This is the arrangement
+  `linux-x86_64` has had since v1.0.46. On an older system the loader refuses
+  the binary before FFmpeg starts.
+  - **Why: security.** Up to v1.0.50 glibc was linked into the binaries from
+    Ubuntu 24.04's cross package (`libc6-dev-arm64-cross` 2.39-0ubuntu8cross1).
+    Ubuntu builds that package once and never updates it, so every release
+    carried the glibc faults fixed since: 22 CVEs that Ubuntu's own package
+    has fixed and 6 that have no fix yet (the list was in
+    `docs/security/known-unfixed.md`), with no version to move to. The glibc
+    is now the machine's own and gets its fixes from the machine's updates.
+  - **Why: GPU drivers.** A driver loaded into a static glibc executable
+    gives the process two C runtimes. That is the defect the x86_64 build had;
+    with the host's glibc there is one.
+  - Codecs and the C++ and OpenMP runtimes stay static; the archive ships no
+    `.so` files and needs nothing installed besides glibc itself. Encoders,
+    decoders, filters, hardware accelerators, muxers, demuxers, protocols and
+    bitstream filters are the same lists as in v1.0.50, line for line.
+  - How it is built: the glibc of Ubuntu 22.04's cross package (2.35) takes
+    the place of the 24.04 one in the cross toolchain
+    (`scripts/includes/glibc235_aarch64_setup.sh`), the link goes through
+    `scripts/includes/linux_link.sh`, and the build stops on any import above
+    `GLIBC_2.35` or any shared library besides glibc
+    (`scripts/includes/verify_linux_runtime.sh`).
+  - CI: a new `smoke-test` entry runs the archive on GitHub's ARM runner
+    (real ARM hardware) in Ubuntu 22.04, Debian 12, Ubuntu 24.04 and Ubuntu
+    26.04 containers: it has to start, transcribe with whisper on the CPU
+    backend and encode H.264 on each (`tests/lib/glibc-hosts.sh`). Until now
+    no CI runner had ever executed a linux-aarch64 build before the release
+    candidate.
+  - Measured on this build before the release candidate: the three programs
+    need libc, libm and the runtime linker and import nothing above
+    `GLIBC_2.35`; in Ubuntu 22.04, Debian 12, Ubuntu 24.04 and Ubuntu 26.04
+    ARM containers the build starts, transcribes with whisper on the CPU
+    backend and encodes H.264; against the v1.0.50 build on the same host,
+    whisper's output is byte-identical and so is the output of 21 of 22
+    encode, filter and mux jobs (the 22nd, a JPEG XL image, differs between
+    two runs of one and the same binary). **All of this on emulated ARM
+    (QEMU), not on ARM hardware.** x265 does not finish under emulation,
+    with the v1.0.50 build either, so the full suite first runs on ARM
+    hardware for the release candidate. Not run on an ARM GPU.
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover

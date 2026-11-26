@@ -29,7 +29,7 @@ From Node.js, run `npm install @nomercy-entertainment/ffmpeg-static`. See [npm-P
 
 ## Platforms
 
-Seven platforms: Linux (x86_64, aarch64), Windows (x86_64, ARM64), macOS (x86_64, Apple Silicon) and FreeBSD (x86_64). Linux x86_64 needs glibc 2.35 or newer. See [Platforms](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Platforms).
+Seven platforms: Linux (x86_64, aarch64), Windows (x86_64, ARM64), macOS (x86_64, Apple Silicon) and FreeBSD (x86_64). Both Linux builds need glibc 2.35 or newer (Ubuntu 22.04, Debian 12). See [Platforms](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Platforms).
 
 ## Components
 

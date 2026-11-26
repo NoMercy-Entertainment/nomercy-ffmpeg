@@ -2,6 +2,35 @@
 # CI pins this to the base built in the same run (BASE_TAG=<commit sha>);
 # local/compose builds use the default "latest". See .github/workflows.
 ARG BASE_TAG=latest
+
+# glibc 2.35 for the cross toolchain. The Linux aarch64 build links the host's
+# glibc dynamically, as the Linux x86_64 build does, so that the C runtime is
+# the machine's own: it gets its fixes from the machine's distribution, and
+# GPU drivers load into the one C runtime the process already has. Until
+# v1.0.50 glibc was linked in statically from Ubuntu 24.04's cross package
+# (libc6-dev-arm64-cross 2.39-0ubuntu8cross1), which Ubuntu builds once and
+# never updates: every release carried the glibc faults fixed since, 22 CVEs
+# by November 2026.
+#
+# The glibc a program is linked against is the oldest one it can start on.
+# The base image is Ubuntu 24.04 (glibc 2.39), which would shut out Ubuntu
+# 22.04 and Debian 12; linking against Ubuntu 22.04's cross glibc instead
+# gives a 2.35 floor, the same as linux-x86_64. This stage collects the files
+# of the two glibc cross packages of 22.04, at the paths they are installed
+# to; scripts/includes/glibc235_aarch64_setup.sh puts them in place of the
+# 24.04 ones below. The kernel headers are not taken: the build keeps the
+# 6.8 headers of the base image. The image is pinned by digest; the cross
+# glibc package of 22.04 has one version (2.35-0ubuntu1cross3).
+FROM ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS glibc235-sysroot
+RUN apt-get update >/dev/null 2>&1 \
+    && apt-get install -y --no-install-recommends libc6-dev-arm64-cross >/dev/null 2>&1 \
+    && mkdir -p /sysroot \
+    && dpkg -L libc6-arm64-cross libc6-dev-arm64-cross | grep '^/usr/aarch64-linux-gnu/' \
+       | while IFS= read -r path; do if [ -L "$path" ] || [ -f "$path" ]; then echo "$path"; fi; done \
+       | tar -C / -cf - -T - | tar -C /sysroot -xf - \
+    && test "$(sed -n 's/^#define[[:space:]]*__GLIBC_MINOR__[[:space:]]*//p' /sysroot/usr/aarch64-linux-gnu/include/features.h)" = 35 \
+    && test -f /sysroot/usr/aarch64-linux-gnu/lib/libc.so.6
+
 FROM nomercyentertainment/ffmpeg-base:${BASE_TAG} AS linux
 
 LABEL maintainer="Phillippe Pelzer"
@@ -113,6 +142,15 @@ COPY ./scripts /scripts
 # Convert Windows line endings to Unix line endings
 RUN find /scripts -type f -name "*.sh" -exec sed -i 's/\r$//' {} +
 
+# Compile and link everything against glibc 2.35. The script replaces the
+# cross toolchain's glibc 2.39 with the files collected above, adds the
+# symbols gcc 13's static runtimes need to libc_nonshared.a, and proves with
+# a C++/OpenMP probe that a program links and imports nothing above
+# GLIBC_2.35, before the first dependency builds.
+COPY --from=glibc235-sysroot /sysroot /opt/glibc235
+RUN chmod +x /scripts/includes/glibc235_aarch64_setup.sh \
+    && /scripts/includes/glibc235_aarch64_setup.sh /opt/glibc235
+
 # Which release of our own filters to build, and which omnidrive ref. CI
 # resolves them once per run (detect-changes) and passes the same values to
 # every platform. They sit right before init.sh on purpose: a changed value
@@ -144,6 +182,7 @@ RUN chmod +x /test/init/dev.sh \
 
 # ffmpeg
 RUN FFMPEG_ENABLES=$(cat /build/enable.txt) export FFMPEG_ENABLES \
+    && LINUX_LINK_CC="${CC}" export LINUX_LINK_CC \
     && CFLAGS="${CFLAGS} $(cat /build/cflags.txt)" export CFLAGS \
     && LDFLAGS="${LDFLAGS} $(cat /build/ldflags.txt)" export LDFLAGS \
     && FFMPEG_EXTRA_LIBFLAGS="-lpthread -lm $(cat /build/extra_libflags.txt)" export FFMPEG_EXTRA_LIBFLAGS \
@@ -151,6 +190,7 @@ RUN FFMPEG_ENABLES=$(cat /build/enable.txt) export FFMPEG_ENABLES \
     && echo "🚧 Start building FFmpeg" \
     && echo "------------------------------------------------------" \
     && cd /build/ffmpeg \
+    && chmod +x /scripts/includes/linux_link.sh \
     && echo "⚙️ Configure FFmpeg                              [1/2]" \
     && ./configure --pkg-config-flags=--static \
     --arch=${ARCH} \
@@ -181,22 +221,28 @@ RUN FFMPEG_ENABLES=$(cat /build/enable.txt) export FFMPEG_ENABLES \
     #   /usr/bin/glslang (glslang-tools 15.1.0) passes configure's own check.
     # Naming glslang makes the result the same on every x86_64 host.
     --glslc=/usr/bin/glslang \
+    # The link goes through linux_link.sh: every codec and the C++, gcc and
+    # OpenMP runtimes static, glibc alone dynamic. It refuses -static.
+    --ld=/scripts/includes/linux_link.sh \
     --extra-version="NoMercy-MediaServer" \
-    --extra-cflags="-static -static-libgcc -static-libstdc++" \
-    --extra-ldflags="-static -static-libgcc -static-libstdc++" \
+    --extra-cflags="-static-libgcc -static-libstdc++" \
+    --extra-ldflags="-static-libgcc -static-libstdc++" \
     --extra-libs="${FFMPEG_EXTRA_LIBFLAGS}" >/ffmpeg_build.log 2>&1 \
     || (cat "/ffmpeg_build.log" ; echo "--- last 200 lines of ffbuild/config.log (compiler and linker errors) ---" ; tail -200 "/build/ffmpeg/ffbuild/config.log" 2>/dev/null ; echo "❌ FFmpeg build failed" ; false) \
     && echo "🛠️ Building FFmpeg                               [2/2]" \
     && make -j${BUILD_JOBS:-$(nproc)} >/ffmpeg_build.log 2>&1 || (cat "/ffmpeg_build.log" ; echo "❌ FFmpeg build failed" ; exit 1) \
     && echo "🔎 Verifying ggml CPU variants survived the link" \
     && bash /scripts/includes/verify_ggml_cpu_link.sh \
+    && bash /scripts/includes/verify_linux_runtime.sh hardware \
     && make install >/dev/null 2>&1 \
     && rm -rf /build/ffmpeg \
     && echo "------------------------------------------------------" \
     && echo "✅ FFmpeg was built successfully" \
     && echo "------------------------------------------------------"
 
-RUN chmod +x /scripts/init/package.sh && /scripts/init/package.sh
+RUN chmod +x /scripts/init/package.sh && /scripts/init/package.sh \
+    && tar -tzf /build/ffmpeg-*-linux-aarch64.tar.gz >/tmp/archive-files.txt \
+    && ! grep -E '\.so($|[./])' /tmp/archive-files.txt
 
 FROM alpine:latest AS final
 

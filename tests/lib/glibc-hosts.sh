@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # glibc-hosts.sh <ffmpeg> <whisper model> <clip> [<spleeter model> <mix.wav>]
 #
-# Runs the linux-x86_64 archive on the hosts its glibc 2.35 floor
-# promises (Ubuntu 22.04 / glibc 2.35, Debian 12 / 2.36) and on newer ones
-# (Ubuntu 24.04 / 2.39 with Mesa's software Vulkan driver, Ubuntu 26.04 /
-# 2.43), each with the Vulkan loader installed. The archive links the host's
+# Runs a Linux archive (linux-x86_64 or linux-aarch64) on the hosts its glibc
+# 2.35 floor promises (Ubuntu 22.04 / glibc 2.35, Debian 12 / 2.36) and on
+# newer ones (Ubuntu 24.04 / 2.39 with Mesa's software Vulkan driver, Ubuntu
+# 26.04 / 2.43), each with the Vulkan loader installed. The containers are
+# the machine's own architecture, so the archive has to be too: the x86_64
+# one on an x86_64 machine, the aarch64 one on an ARM machine (CI: GitHub's
+# ubuntu-24.04-arm runner). The archive links the host's
 # glibc dynamically, so the first thing this proves is that it starts at all
 # on 2.35 and 2.36; the rest is real whisper and stemsplit inference on each
 # host. The archive carries the Vulkan
@@ -22,7 +25,7 @@ set -u
 ffmpeg="${1:?ffmpeg binary}"; wmodel="${2:?whisper model}"; clip="${3:?clip}"
 smodel="${4:-}"; mix="${5:-}"
 if ! grep -aq 'ggml_vulkan' "${ffmpeg}"; then
-	echo 'FAIL: glibc-hosts.sh expects the linux-x86_64 archive, which carries the Vulkan backend' >&2
+	echo 'FAIL: glibc-hosts.sh expects a Linux archive, which carries the Vulkan backend' >&2
 	exit 1
 fi
 if ! command -v docker >/dev/null 2>&1; then
