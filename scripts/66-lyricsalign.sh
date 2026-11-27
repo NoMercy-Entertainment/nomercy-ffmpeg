@@ -82,20 +82,45 @@ log "Step 4: Verifying configure actually resolves the dependency"
 # The same throwaway, scoped configure 61-trailing-silence.sh runs, for the
 # same reason: the seds above prove the text landed, not that configure
 # enables the filter. This one must enable whisper and swresample too, since
-# those are the dependencies under test. Only one outcome fails the build:
-# configure ran and disabled lyricsalign_filter.
+# those are the dependencies under test.
+#
+# Unlike trailingsilence, whose one dependency is libm, this check has to find
+# whisper through pkg-config and link it. For that it needs what each
+# dockerfile's real configure passes. Without them configure stopped before
+# its verdict, and the check only warned, on six of the seven platforms
+# (measured 2026-11-26; windows-x86_64 was the one that worked):
+#   --pkg-config=pkg-config   With a --cross-prefix, configure uses
+#                             <prefix>pkg-config. Where that tool is missing
+#                             it falls back to "false", and where it exists it
+#                             does not look in ${PREFIX}; either way whisper
+#                             is "not found".
+#   --ld and the link flags   Linux and FreeBSD ship with a dynamic C library,
+#                             linked through linux_link.sh / freebsd_link.sh.
+#                             On Linux a -static link of whisper fails (the
+#                             static runtimes need symbols the static glibc
+#                             lacks); on FreeBSD it links, but in a mode the
+#                             release never uses.
 la_target_os="${TARGET_OS}"
 [[ "${TARGET_OS}" == "windows" ]] && la_target_os="mingw32"
+la_ld_args=()
 case "${TARGET_OS}" in
     darwin)
         la_extra_cflags="-arch ${ARCH} -mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET%.0}"
         la_extra_ldflags="${la_extra_cflags}"
         ;;
     freebsd)
-        la_extra_cflags="-static"
-        la_extra_ldflags="-static"
+        la_extra_cflags=""
+        la_extra_ldflags=""
+        chmod +x /scripts/includes/freebsd_link.sh
+        la_ld_args=(--ld=/scripts/includes/freebsd_link.sh)
         ;;
-    *)
+    linux)
+        la_extra_cflags="-static-libgcc -static-libstdc++"
+        la_extra_ldflags="${la_extra_cflags}"
+        chmod +x /scripts/includes/linux_link.sh
+        la_ld_args=(--ld=/scripts/includes/linux_link.sh)
+        ;;
+    *) # windows
         la_extra_cflags="-static -static-libgcc -static-libstdc++"
         la_extra_ldflags="${la_extra_cflags}"
         ;;
@@ -112,12 +137,15 @@ la_configure_rc=0
     PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH:-}" \
     CFLAGS="${CFLAGS} $(cat /build/cflags.txt 2>/dev/null)" \
     LDFLAGS="${LDFLAGS} $(cat /build/ldflags.txt 2>/dev/null)" \
+    LINUX_LINK_CC="${CC:-}" FREEBSD_LINK_CC="${CC:-}" \
     ./configure \
         --arch="${ARCH}" \
         --target-os="${la_target_os}" \
         --cross-prefix="${CROSS_PREFIX:-}" \
         ${la_cc_args[@]+"${la_cc_args[@]}"} \
+        ${la_ld_args[@]+"${la_ld_args[@]}"} \
         --enable-cross-compile \
+        --pkg-config=pkg-config \
         --pkg-config-flags=--static \
         --disable-everything \
         --enable-gpl --enable-version3 \

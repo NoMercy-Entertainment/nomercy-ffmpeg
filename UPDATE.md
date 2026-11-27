@@ -50,6 +50,24 @@
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover
   what is published.
+- Build: the lyricsalign dependency check (`scripts/66-lyricsalign.sh`, step
+  4) now runs on every platform. It is a scoped configure that fails the
+  build when configure would leave `lyricsalign` out. It only reached that
+  verdict on windows-x86_64; on the other six platforms configure stopped
+  before it and the script warned and went on, since the filter was added.
+  Two causes: the call did not pass `--pkg-config=pkg-config`, so configure
+  looked for a `<cross-prefix>pkg-config` that is missing or does not search
+  our prefix and never found whisper; and on Linux it still linked fully
+  static, which the Linux builds stopped doing. The call now passes what the
+  real configure passes. Measured in the post-init image of all seven
+  platforms: 1 of 7 verified before, 7 of 7 after, and a wrong dependency
+  name now stops the build on platforms where it only warned. The shipped
+  filter is not changed: the real configure enabled it all along. All seven
+  platforms were rebuilt with the change: each archive holds the same files
+  as before, each `ffmpeg` is the same size and carries `lyricsalign`, and
+  on Linux x86_64 and Windows x86_64 the lists of filters, encoders,
+  decoders, hwaccels, muxers, demuxers, protocols, bitstream filters and
+  devices are identical.
 - **FFmpeg 9.0.2 → 9.1.** Built from the release tarball, so `ffmpeg
   -version` says `9.1`. **The archives are now named `ffmpeg-9.1-<platform>…`**
   (they were `ffmpeg-9.0-…`): a download that names the full file has to
