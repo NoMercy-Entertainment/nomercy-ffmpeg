@@ -46,6 +46,38 @@
     (QEMU), not on ARM hardware.** x265 does not finish under emulation,
     with the v1.0.50 build either, so the full suite first runs on ARM
     hardware for the release candidate. Not run on an ARM GPU.
+- lyricsalign 1.2.0, long walk-backs (#141): after a pause of 1 s, and on the
+  first line, a line's start walks back from its first phone through the
+  vocal's level, by at most 0.8 s. A walk of more than 0.3 s has not found an
+  onset: a voice does not take that long to rise, so the walk went through a
+  hum, a breath, the tail of the previous line or a second voice. Such a
+  line now starts at most 0.1 s before its first phone. `long_walkback`
+  (float, 0 to 0.8, default `0.3`) is that threshold in seconds;
+  `long_walkback=0.8` leaves every walk as it was and writes every line as
+  v1.0.50 did. A line walked back 0.3 s or less is written exactly as
+  before, the words of a line do not move, and `lead_in` is still the first
+  phone minus the written start. Measured by the lyrics-creator benchmark on
+  v1.0.50's own output, on 3528 hand-timed lines (the 12 reference tracks
+  with two kinds of stems, and the 79 songs of JamendoLyrics MultiLang,
+  which the filter was never tuned on): of the 46 lines walked back more
+  than 0.3 s, 39 were not within 0.2 s of the reference, and all 18 on
+  JamendoLyrics. Expected with the rule, lines within 0.2 s: 519 of 551 and
+  610 of 651 on the reference tracks (were 516 and 605), 2265 of 2326 on
+  JamendoLyrics (was 2247). Two tracks lose lines: one goes from 34 to 32
+  where the singer draws out a first syllable, one loses a line that is 2 s
+  late either way. Tested here: unit tests on synthetic envelopes, and with
+  the real model a hum in front of the first word of the JFK clip (the
+  start goes from 0.38 s before the first phone to 0.10 s; the JFK clip
+  itself, walked back 0.02 s, is written the same with either setting). The
+  benchmark numbers are for the lyrics-creator project to measure on the
+  release.
+- beatdetect 1.5.0. The build takes the newest release of the filter, so
+  there is no change in this repository for it; what changed in the filter is
+  in its own changelog. All seven platforms were built with it: on Linux
+  x86_64 and Windows x86_64 the filter reports `lavfi.beatdetect.version=1.5.0`
+  and this repository's beatdetect test passes; in the other five binaries
+  the version literal went from 1.4.1 to 1.5.0. keydetect (1.6.0) and
+  stemsplit (2.0.1) are unchanged.
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover

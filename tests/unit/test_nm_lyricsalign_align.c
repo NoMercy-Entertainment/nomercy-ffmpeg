@@ -604,10 +604,10 @@ static void test_walk_back_jfk(void)
         CHECK(rms20 != NULL);
         CHECK_EQ_INT(n_rms20, 550);
         CHECK_EQ_INT(line.soft_onset, 1);
-        CHECK_EQ_INT(nm_la_written_start(env, n_env, rms20, n_rms20, &line, NM_LA_SOFT_WALK_HOPS, 1), k);
-        CHECK_EQ_INT(nm_la_written_start(env, n_env, NULL, 0, &line, 0, 0), k);
+        CHECK_EQ_INT(nm_la_written_start(env, n_env, rms20, n_rms20, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), k);
+        CHECK_EQ_INT(nm_la_written_start(env, n_env, NULL, 0, &line, 0, NM_LA_WALK_MAX_HOPS, 0), k);
         line.first_word_score = 0.0;                        /* even with a first word nobody heard */
-        CHECK_EQ_INT(nm_la_written_start(env, n_env, rms20, n_rms20, &line, NM_LA_SOFT_WALK_HOPS, 1), k);
+        CHECK_EQ_INT(nm_la_written_start(env, n_env, rms20, n_rms20, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), k);
         NM_LA_FREE(rms20);
     }
     NM_LA_FREE(env);
@@ -618,7 +618,8 @@ static void test_walk_back_jfk(void)
  * Step 7 with its refinements 7b and 7c (#130)
  * ------------------------------------------------------------------------ */
 
-static void test_written_start_is_step_7_when_both_are_off(void)
+/* "Off" for the long walk-back (#141) is its maximum, 0.8 s: no walk is longer. */
+static void test_written_start_is_step_7_when_all_are_off(void)
 {
     enum { N = 400 };
     float env[N];
@@ -629,19 +630,127 @@ static void test_written_start_is_step_7_when_both_are_off(void)
 
     /* after a pause, or on the first line: the walk-back, as nm_la_walk_back gives it */
     line = onset_of(100, -1, "p", 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, 0), nm_la_walk_back(env, N, 100, -1));
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, 0), 150);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, NM_LA_WALK_MAX_HOPS, 0), nm_la_walk_back(env, N, 100, -1));
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, NM_LA_WALK_MAX_HOPS, 0), 150);
     line = onset_of(100, 50, "p", 3, 0.9);                  /* exactly 1.0 s after the previous line */
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, 0), 150);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, NM_LA_WALK_MAX_HOPS, 0), 150);
     /* step 7 walked 0.5 s here; 7b, which stops at 0.1 s, must not take that back on a soft onset */
     line = onset_of(100, -1, "a", 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 150);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS, 1), 150);
     /* no pause: the spike itself, whatever the envelope, the first phone and the score are */
     line = onset_of(100, 51, "a", 3, 0.0);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, 0), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, NM_LA_WALK_MAX_HOPS, 0), 200);
     /* a spike past the envelope's end stays the spike when nothing walks */
-    CHECK_EQ_INT(nm_la_written_start(env, 100, NULL, 0, &line, 0, 0), 200);
-    CHECK_EQ_INT(nm_la_written_start(env, 100, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, 100, NULL, 0, &line, 0, NM_LA_WALK_MAX_HOPS, 0), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, 100, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 200);
+}
+
+/* #141: a walk-back of more than 0.3 s did not find an onset. A voice does
+ * not take that long to rise; the walk went through a hum, a breath or the
+ * tail of another voice. Such a line starts at most 0.1 s before its spike. */
+static void test_long_walk_back_is_not_an_onset(void)
+{
+    enum { N = 400, SPIKE = 100, PREV = 50 };               /* the spike is hop 200, 1.0 s after the previous line */
+    float env[N];
+    NMLaLineOnset line;
+
+#define START(soft_hops, long_hops) nm_la_written_start(env, N, NULL, 0, &line, soft_hops, long_hops, 0)
+
+    /* (a) the envelope stays within 10 dB of the spike's level for 0.5 s
+     * before the spike: the start is 0.1 s before the spike, lead_in 0.1 */
+    fill_db(env, N, -60.0f);
+    set_db(env, 150, N, -20.0f);
+    line = onset_of(SPIKE, PREV, "p", 3, 0.9);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 190);
+    CHECK_EQ_INT(2 * SPIKE - START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 10);    /* lead_in, in hops */
+    /* whatever the first phone is, and 7b does not run on it: with a soft
+     * onset and soft_walkback at 0.2 s or at 0 the start is the same hop */
+    line = onset_of(SPIKE, PREV, "a", 3, 0.9);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 190);
+    CHECK_EQ_INT(START(20, NM_LA_LONG_WALK_HOPS), 190);
+    CHECK_EQ_INT(START(0, NM_LA_LONG_WALK_HOPS), 190);
+    /* the first placed line is walked back too, and judged the same way */
+    line = onset_of(SPIKE, -1, "p", 3, 0.9);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 190);
+    /* the threshold is the option: 0.8 s leaves every walk as it was, and a
+     * walk of exactly the threshold is still an onset */
+    line = onset_of(SPIKE, PREV, "p", 3, 0.9);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS), 150);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, 50), 150);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, 49), 190);
+    /* a threshold of 0: every walk is too long, the start is 0.1 s before the spike at most */
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, 0), 190);
+
+    /* (b) the envelope drops 0.2 s before the spike: the start is 0.2 s
+     * before the spike, as before */
+    fill_db(env, N, -60.0f);
+    set_db(env, 180, N, -20.0f);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 180);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS), 180);
+    /* 0.30 s is not more than 0.3 s; 0.31 s is */
+    set_db(env, 170, 180, -20.0f);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 170);
+    set_db(env, 169, 170, -20.0f);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 190);
+
+    /* a hum 8 dB under the voice for 0.44 s, then a 60 ms rise: the walk goes
+     * through the hum and is cut; without the hum the 60 ms walk was never long */
+    fill_db(env, N, -60.0f);
+    set_db(env, 150, 194, -28.0f);
+    set_db(env, 194, N, -20.0f);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS), 150);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 190);
+    set_db(env, 150, 194, -60.0f);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS), 194);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 194);
+
+    /* (c) the first placed line, its spike 0.06 s into the audio and the
+     * envelope up from the first sample: the start is the first hop, as before */
+    fill_db(env, N, -20.0f);
+    line = onset_of(3, -1, "p", 3, 0.9);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 0);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS), 0);
+    /* with the spike 0.4 s in, the walk to the first sample is 0.4 s long */
+    line = onset_of(20, -1, "p", 3, 0.9);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS), 0);
+    CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS), 30);
+
+    /* a spike past the envelope's end: the walk begins at the last hop, and
+     * its length is counted from there. 0.8 s still writes what v1.0.50 wrote. */
+    fill_db(env, N, -25.0f);
+    line = onset_of(150, -1, "p", 3, 0.9);                  /* hop 300 in an envelope of 200 */
+    CHECK_EQ_INT(nm_la_written_start(env, 200, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS, 0), 199 - 80);
+    CHECK_EQ_INT(nm_la_written_start(env, 200, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 0), 199 - 10);
+#undef START
+}
+
+/* #141 leaves 7c alone: the island is found from wherever step 7 put the
+ * start, and a start it moves stays moved. */
+static void test_long_walk_back_then_the_island(void)
+{
+    /* The previous line ends at frame 60. A 0.7 s shout no word claims sits
+     * 1.2 s before the line (frames 140 to 175), then 0.1 s of quiet, then a
+     * hum at the line's own level for the 0.4 s before the spike at frame 200. */
+    enum { F = 400, SPIKE = 200, PREV = 60 };
+    float frames[F], env[2 * F];
+    NMLaLineOnset line;
+
+    fill_db(frames, F, -70.0f);
+    set_db(frames, 0, 90, -20.0f);
+    set_db(frames, 140, 175, -17.0f);
+    set_db(frames, 180, F, -20.0f);
+    hops_of(frames, F, env);
+
+    /* heard: no island. The 0.4 s walk is cut to 0.1 s; at 0.8 s it stands. */
+    line = onset_of(SPIKE, PREV, "p", 3, 0.9);
+    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, frames, F, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 390);
+    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, frames, F, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS, 1), 360);
+    /* unheard: the island's onset at 2.80 s, with either threshold */
+    line = onset_of(SPIKE, PREV, "p", 3, 0.005);
+    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, frames, F, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 280);
+    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, frames, F, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_WALK_MAX_HOPS, 1), 280);
+    /* and with the island off the long walk is still cut */
+    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, frames, F, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 0), 390);
 }
 
 static void test_soft_walk_back(void)
@@ -656,29 +765,29 @@ static void test_soft_walk_back(void)
     set_db(env, 194, 200, -28.0f);
     set_db(env, 200, N, -20.0f);
     line = onset_of(SPIKE, PREV, vowel, 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 194);    /* 60 ms earlier */
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 194);    /* 60 ms earlier */
     line = onset_of(SPIKE, PREV, sonorant, 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 194);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 194);
     /* a hard onset with the same envelope does not move */
     line = onset_of(SPIKE, PREV, plosive, 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 200);
     line = onset_of(SPIKE, PREV, fricative, 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 200);
     /* soft_walkback=0 turns it off */
     line = onset_of(SPIKE, PREV, vowel, 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, 1), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 0, NM_LA_LONG_WALK_HOPS, 1), 200);
 
     /* a 200 ms rise: the walk stops at its maximum, 100 ms by default */
     set_db(env, 180, 200, -28.0f);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 190);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 5, 1), 195);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 20, 1), 180);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 190);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 5, NM_LA_LONG_WALK_HOPS, 1), 195);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 20, NM_LA_LONG_WALK_HOPS, 1), 180);
 
     /* never before the previous line's end + 0.05 s (frame 97 is hop 194, + 5) */
     line = onset_of(SPIKE, 97, vowel, 3, 0.9);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 199);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 199);
     line = onset_of(SPIKE, 99, vowel, 3, 0.9);              /* the floor is past the spike: it stays */
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 200);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 200);
 
     /* A line step 7 walked back does not move again. Step 7 stops at hop 194:
      * -36 dB is more than 10 dB under the -20 at the spike. A second walk from
@@ -688,10 +797,10 @@ static void test_soft_walk_back(void)
     set_db(env, 194, 200, -28.0f);
     set_db(env, 200, N, -20.0f);
     line = onset_of(SPIKE, -1, vowel, 3, 0.9);              /* the first line */
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 194);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 194);
     line = onset_of(SPIKE, SPIKE - 50, vowel, 3, 0.9);      /* after a pause of 1.0 s */
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 194);
-    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 80, 1), 194);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 194);
+    CHECK_EQ_INT(nm_la_written_start(env, N, NULL, 0, &line, 80, NM_LA_LONG_WALK_HOPS, 1), 194);
 }
 
 static void test_unheard_island(void)
@@ -709,7 +818,7 @@ static void test_unheard_island(void)
         set_db(frames, SPIKE, F, -20.0f);                                       \
     } while (0)
 #define START(soft_hops, island) (hops_of(frames, F, env),                      \
-                                  nm_la_written_start(env, 2 * F, frames, F, &line, soft_hops, island))
+                                  nm_la_written_start(env, 2 * F, frames, F, &line, soft_hops, NM_LA_LONG_WALK_HOPS, island))
 
     /* a 0.7 s shout at -17 dB after 1 s of silence, 1.2 s before the start */
     ISLAND_SCENE();
@@ -720,7 +829,7 @@ static void test_unheard_island(void)
     /* unheard_island=0 turns it off */
     CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, 0), 400);
     /* without the 20 ms frames there is nothing to look at */
-    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, 1), 400);
+    CHECK_EQ_INT(nm_la_written_start(env, 2 * F, NULL, 0, &line, NM_LA_SOFT_WALK_HOPS, NM_LA_LONG_WALK_HOPS, 1), 400);
     /* a first word the model heard: 0.05; and 0.01 is not below 0.01 */
     line = onset_of(SPIKE, PREV, "p", 3, 0.05);
     CHECK_EQ_INT(START(NM_LA_SOFT_WALK_HOPS, 1), 400);
@@ -901,7 +1010,9 @@ int main(void)
     test_envelope_db();
     test_walk_back_stops_at_each_limit();
     test_walk_back_jfk();
-    test_written_start_is_step_7_when_both_are_off();
+    test_written_start_is_step_7_when_all_are_off();
+    test_long_walk_back_is_not_an_onset();
+    test_long_walk_back_then_the_island();
     test_soft_walk_back();
     test_unheard_island();
     test_rms_db_per_frame();

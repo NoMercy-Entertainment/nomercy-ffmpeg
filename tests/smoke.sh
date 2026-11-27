@@ -496,6 +496,7 @@ run_lyricsalign_check "lyricsalign half a second of audio" test_lyricsalign_shor
 run_lyricsalign_check "lyricsalign word labels per lyric token" test_lyricsalign_word_labels
 run_lyricsalign_check "lyricsalign words keep their text when espeak joins two tokens (#131)" test_lyricsalign_joined_words
 run_lyricsalign_check "lyricsalign soft_walkback and unheard_island: defaults, range, JFK unchanged (#130)" test_lyricsalign_onset_options
+run_lyricsalign_check "lyricsalign long_walkback: default, range, a walk through a hum is cut (#141)" test_lyricsalign_long_walkback
 run_lyricsalign_check "lyricsalign output closed early" test_lyricsalign_output_closed
 run_lyricsalign_check "lyricsalign write error fails the run" test_lyricsalign_write_error
 run_lyricsalign_check "lyricsalign non-ASCII paths" test_lyricsalign_unicode_paths

@@ -615,6 +615,70 @@ test_lyricsalign_onset_options() {
 	return ${rc}
 }
 
+# #141: a walk-back of more than long_walkback seconds (default 0.3) has not
+# found an onset, and the line then starts at most 0.1 s before its first
+# phone. The option is listed with its default, an out-of-range value fails
+# init, and 0.8 (no walk is longer) writes what v1.0.50 wrote.
+#
+# The JFK sentence is walked back 0.02 s, so it does not depend on the
+# option. With a 220 Hz hum over the 0.36 s of near-silence before the first
+# word it does: the envelope stays up from the first sample, the walk runs to
+# it, and the line is written early by the length of the hum. With the
+# default the line starts 0.1 s before the first phone; the words are placed
+# the same either way, since the walk-back is the filter's last step.
+test_lyricsalign_long_walkback() {
+	_la_inputs || return 2
+	_la_workdir
+	local rc=0 help hum
+	help="$("${FFMPEG}" -hide_banner -h filter=lyricsalign 2>&1)" || true
+	if ! grep -Eq 'long_walkback +<float>.*\(default 0\.3\)' <<<"${help}"; then
+		echo "FAIL: -h filter=lyricsalign does not list long_walkback (float, default 0.3)"
+		grep -E 'long_walkback' <<<"${help}" | sed 's/^/   | /'
+		rc=1
+	fi
+	if _la_run "${LA_DIR}/o" "${LA_DIR}/e1" null "${LA_TEXT}" "long_walkback=0.9" || ! grep -q "long_walkback" "${LA_DIR}/e1"; then
+		_la_fail "long_walkback=0.9 is over the 0.8 s of step 7 and must fail init naming the option" "${LA_DIR}/e1"; rc=1
+	fi
+	if _la_run "${LA_DIR}/on.jsonl" "${LA_DIR}/err.txt" null "${LA_TEXT}" "destination=-" &&
+	   _la_run "${LA_DIR}/off.jsonl" "${LA_DIR}/err2.txt" null "${LA_TEXT}" "destination=-:long_walkback=0.8" &&
+	   [[ -s "${LA_DIR}/on.jsonl" ]] && cmp -s "${LA_DIR}/on.jsonl" "${LA_DIR}/off.jsonl" &&
+	   _la_check "${LA_DIR}/off.jsonl" gate_c "${LA_DIR}/fixture.json"; then
+		echo "long_walkback=0.8 gives the JFK line byte for byte as the default does"
+	else
+		_la_fail "the JFK line, walked back 0.02 s, must not depend on long_walkback" "${LA_DIR}/err2.txt"; rc=1
+	fi
+	hum="sine=frequency=220:sample_rate=16000:duration=0.38,volume=2[h];[0:a][h]amix=inputs=2:duration=first:normalize=0[v];anullsrc=r=16000:cl=mono[b]"
+	if _la_run "${LA_DIR}/hum.jsonl" "${LA_DIR}/err3.txt" "${hum}" "${LA_TEXT}" "destination=-" &&
+	   _la_run "${LA_DIR}/hum-off.jsonl" "${LA_DIR}/err4.txt" "${hum}" "${LA_TEXT}" "destination=-:long_walkback=0.8" &&
+	   python3 - "${LA_DIR}/hum.jsonl" "${LA_DIR}/hum-off.jsonl" <<'PY'
+import json, sys
+
+def line(path):
+    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+    rows = [r for r in rows if "words" in r]
+    if len(rows) != 1 or rows[0]["start"] is None:
+        sys.exit(f"{path}: expected the one line, written: {rows}")
+    return rows[0]
+
+cut, kept = line(sys.argv[1]), line(sys.argv[2])
+spike = lambda r: round(r["start"] + r["lead_in"], 3)
+if not kept["lead_in"] > 0.3 + 1e-9:
+    sys.exit(f"long_walkback=0.8: the walk through the hum should be over 0.3 s, lead_in {kept['lead_in']}")
+if abs(cut["lead_in"] - 0.1) > 1e-9:
+    sys.exit(f"default: a walk of {kept['lead_in']} s is not an onset, lead_in should be 0.1, is {cut['lead_in']}")
+if spike(cut) != spike(kept):
+    sys.exit(f"the first phone moved: {spike(cut)} and {spike(kept)}")
+if [(w["start"], w["end"]) for w in cut["words"]] != [(w["start"], w["end"]) for w in kept["words"]]:
+    sys.exit("the words moved; only the line's start may")
+print(f"a hum before the first word: lead_in {kept['lead_in']} with long_walkback=0.8, {cut['lead_in']} by default (first phone at {spike(cut)})")
+PY
+	then :; else
+		_la_fail "a walk-back through a hum must be cut to 0.1 s by default and kept with long_walkback=0.8" "${LA_DIR}/err3.txt"; rc=1
+	fi
+	_la_cleanup
+	return ${rc}
+}
+
 # Downstream closes the output early (-t on the output adds a trim after the
 # graph): the audio received so far is still aligned and written, with a
 # warning, and ffmpeg exits 0.

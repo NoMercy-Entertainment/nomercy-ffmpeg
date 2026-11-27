@@ -30,7 +30,9 @@
  * with its reason, never guessed. The method and every constant are the
  * prototype's, measured on a verified reference set (nomercy-ffmpeg #126).
  * Where a written line starts has two refinements measured on the same set
- * (#130, nm_lyricsalign_align.h), and the words of a line keep their text
+ * (#130, nm_lyricsalign_align.h) and one rule measured on that set and on
+ * JamendoLyrics MultiLang (#141): an onset walk-back of more than 0.3 s did
+ * not find an onset. And the words of a line keep their text
  * when espeak-ng writes two lyric tokens as one word (#131,
  * nm_lyricsalign_phones.h).
  *
@@ -117,7 +119,7 @@
 #define NM_W2V2_FREE(p)     av_free(p)
 #include "nm_lyricsalign_w2v2.h"
 
-#define LA_VERSION "1.1.0"
+#define LA_VERSION "1.2.0"
 
 typedef struct LaLine {
     char *text;                 /* the text line, without its line ending */
@@ -146,6 +148,7 @@ typedef struct LyricsAlignContext {
     int use_gpu;
     int gpu_device;
     float soft_walkback;
+    float long_walkback;
     int unheard_island;
 
     /* text */
@@ -819,6 +822,8 @@ static int la_align_and_write(AVFilterContext *ctx)
     float *check = NULL, *env = NULL, *rms20 = NULL;
     /* soft_walkback is seconds; the walk counts envelope hops of 10 ms */
     const int soft_hops = (int) lrint(s->soft_walkback * (double) NM_LA_RATE / NM_LA_ENV_HOP);
+    /* long_walkback too: a step-7 walk of more hops than this is not an onset (#141) */
+    const int long_hops = (int) lrint(s->long_walkback * (double) NM_LA_RATE / NM_LA_ENV_HOP);
     int n_env = 0, n_rms20 = 0, common, backing_silent = 1, prev_end = -1;
     const char *check_name;
     AVBPrint body;
@@ -928,7 +933,7 @@ static int la_align_and_write(AVFilterContext *ctx)
         onset.prev_end_frame = prev_end;
         onset.soft_onset = l->soft_onset;
         onset.words = la_scored_words(l, line, &onset.first_word_score);
-        start_hop = nm_la_written_start(env, n_env, rms20, n_rms20, &onset, soft_hops, s->unheard_island);
+        start_hop = nm_la_written_start(env, n_env, rms20, n_rms20, &onset, soft_hops, long_hops, s->unheard_island);
         lead_in_s = (spike * (NM_LA_HOP / NM_LA_ENV_HOP) - start_hop) * 0.01;
         if (lead_in_s < 0)
             lead_in_s = 0;
@@ -1339,6 +1344,7 @@ static const AVOption lyricsalign_options[] = {
     { "use_gpu", "Allow the ggml GPU backend (Vulkan, Metal)", OFFSET(use_gpu), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, .flags = FLAGS },
     { "gpu_device", "GPU device to use", OFFSET(gpu_device), AV_OPT_TYPE_INT, { .i64 = 0 }, 0, INT_MAX, .flags = FLAGS },
     { "soft_walkback", "Seconds a line that begins on a vowel or sonorant may start before its first phone; 0 disables", OFFSET(soft_walkback), AV_OPT_TYPE_FLOAT, { .dbl = 0.1 }, 0.0, 0.8, .flags = FLAGS },
+    { "long_walkback", "Seconds an onset walk-back may run before it is taken as not an onset; the line then starts at most 0.1 s before its first phone (0.8: every walk stands)", OFFSET(long_walkback), AV_OPT_TYPE_FLOAT, { .dbl = 0.3 }, 0.0, 0.8, .flags = FLAGS },
     { "unheard_island", "Start a line whose first word was not heard on the sound no word claims before it; 0 disables", OFFSET(unheard_island), AV_OPT_TYPE_INT, { .i64 = 1 }, 0, 1, .flags = FLAGS },
     { NULL }
 };

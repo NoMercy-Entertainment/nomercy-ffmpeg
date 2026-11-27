@@ -10,6 +10,8 @@
  * both only ever moving a written start earlier: 7b, a short walk-back for a
  * line that begins on a vowel or a sonorant, and 7c, the start of a line
  * whose first word the model did not hear moved onto sound no word claims.
+ * And one rule (#141), measured on that set and on JamendoLyrics MultiLang:
+ * a step-7 walk of more than 0.3 s did not find an onset and is cut to 0.1 s.
  * nm_la_written_start() runs the three in order.
  *
  * Header-only and free of FFmpeg and ggml on purpose: the same code the
@@ -58,6 +60,7 @@
 #define NM_LA_WALK_FLOOR_DB (-45.0f)
 #define NM_LA_WALK_MAX_HOPS 80             /* 0.8 s */
 #define NM_LA_WALK_MARGIN_HOPS 5           /* 0.05 s after the previous line */
+#define NM_LA_LONG_WALK_HOPS 30            /* a walk of more than 0.3 s is not an onset (the default of long_walkback) */
 
 /* 7b, the soft-onset walk-back: the same walk, shorter. */
 #define NM_LA_SOFT_WALK_HOPS 10            /* at most 0.1 s (the default of soft_walkback) */
@@ -450,6 +453,14 @@ typedef struct NMLaLineOnset {
  *
  *   7   after a pause of 1.0 s, or on the first placed line: the walk-back,
  *       at most 0.8 s. Otherwise the start is the spike.
+ *       A walk of more than long_walk_hops has not found an onset (#141): a
+ *       voice does not take 0.3 s to rise, so the walk went through a hum, a
+ *       breath, the tail of the previous line or a second voice. The start
+ *       is then the same walk with a maximum of 0.1 s (NM_LA_SOFT_WALK_HOPS),
+ *       whatever the first phone is. Measured on 3528 hand-timed lines: of
+ *       the 46 that were walked back more than 0.3 s, 39 were not within
+ *       0.2 s of the reference. long_walk_hops NM_LA_WALK_MAX_HOPS leaves
+ *       every walk as it is, which is step 7 as v1.0.50 ran it.
  *   7b  when the start is still the spike and the first phone is soft: the
  *       same walk-back, at most soft_max_hops. The model fires on the steady
  *       part of a vowel or sonorant, a few hops after the voice came in; a
@@ -460,16 +471,23 @@ typedef struct NMLaLineOnset {
  *       it is the word the model did not hear. island 0 turns it off.
  *
  * env is the 10 ms envelope, frames the 20 ms RMS (NULL also turns 7c off).
- * With both refinements off this is step 7 as v1.0.46 ran it.
+ * With both refinements off and long_walk_hops at NM_LA_WALK_MAX_HOPS this
+ * is step 7 as v1.0.46 ran it.
  * ------------------------------------------------------------------------- */
 static inline int nm_la_written_start(const float *env, int n_env, const float *frames, int n_frames,
-                                      const NMLaLineOnset *line, int soft_max_hops, int island)
+                                      const NMLaLineOnset *line, int soft_max_hops, int long_walk_hops, int island)
 {
     const int spike_hop = line->spike_frame * (NM_LA_HOP / NM_LA_ENV_HOP);
     int start = spike_hop;
 
-    if (nm_la_pause_before(line->spike_frame, line->prev_end_frame))
+    if (nm_la_pause_before(line->spike_frame, line->prev_end_frame)) {
+        /* the hop the walk begins at: the spike, or the envelope's last hop */
+        const int from = n_env > 0 && spike_hop > n_env - 1 ? n_env - 1 : spike_hop;
+
         start = nm_la_walk_back(env, n_env, line->spike_frame, line->prev_end_frame);
+        if (from - start > long_walk_hops)
+            start = nm_la_walk_back_max(env, n_env, line->spike_frame, line->prev_end_frame, NM_LA_SOFT_WALK_HOPS);
+    }
 
     /* spike_hop < n_env: a spike past the envelope's end has nothing to walk through */
     if (start == spike_hop && line->soft_onset && soft_max_hops > 0 && spike_hop < n_env)
