@@ -21,6 +21,17 @@ export OLD_CXXFLAGS=${CXXFLAGS}
 export CFLAGS="${CFLAGS} -fno-strict-aliasing"
 export CXXFLAGS="${CXXFLAGS} -fno-strict-aliasing"
 cd /build/openssl
+
+# The one memory fix on OpenSSL's 4.0 branch after the 4.0.4 tag: a read past
+# the input in the ARMv8 AES-CBC-HMAC-SHA512 code (the patch file has the
+# details). The patch must apply, and the fix must be in the tree afterwards.
+git apply /scripts/includes/openssl-aes-sha512-armv8-epilog.patch \
+    || { log "Error: openssl-aes-sha512-armv8-epilog.patch does not apply to OpenSSL ${openssl_version}"; exit 1; }
+if [[ $(grep -c 'no aes block left: do not read past the input' crypto/aes/asm/aes-sha512-armv8.pl) -ne 1 ]]; then
+    log "Error: the read-past-the-input fix is not in crypto/aes/asm/aes-sha512-armv8.pl after applying the patch"
+    exit 1
+fi
+
 ./Configure threads zlib no-shared enable-camellia enable-ec enable-srp --prefix=${PREFIX} ${OPENSSL_TARGET} --libdir=${PREFIX}/lib \
     --cross-compile-prefix='' 2>&1 | log
 

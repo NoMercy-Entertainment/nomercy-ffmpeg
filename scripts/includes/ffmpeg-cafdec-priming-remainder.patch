@@ -1,0 +1,24 @@
+FFmpeg 9.1: the CAF demuxer took the priming and remainder frame counts of a
+packet table without checking them, from release/9.1 after the n9.1 tag.
+
+  b2efecd avformat/cafdec: reject out of range priming and remainder frames
+          The 9.1 tarball does not have the check. No CVE id.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has b2efecd (9.1.1).
+
+diff --git a/libavformat/cafdec.c b/libavformat/cafdec.c
+index fae4d7db5ecd1..ed86c09243867 100644
+--- a/libavformat/cafdec.c
++++ b/libavformat/cafdec.c
+@@ -277,7 +277,9 @@ static int read_pakt_chunk(AVFormatContext *s, int64_t size)
+     st->nb_frames  = avio_rb64(pb); /* valid frames */
+     priming        = avio_rb32(pb); /* priming frames */
+     caf->remainder = avio_rb32(pb); /* remainder frames */
+-    if (st->nb_frames < 0 || INT64_MAX - priming - caf->remainder < st->nb_frames)
++    /* both are SInt32 */
++    if (priming > INT32_MAX || caf->remainder > INT32_MAX ||
++        st->nb_frames < 0 || INT64_MAX - priming - caf->remainder < st->nb_frames)
+         return AVERROR_INVALIDDATA;
+ 
+     caf->frame_cnt = -(int64_t)priming;

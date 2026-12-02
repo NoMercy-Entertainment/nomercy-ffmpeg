@@ -10,6 +10,16 @@
 #   b8f159858e2f  libavcodec/v4l2_buffers: fixing buffer alignment issue
 #                                       (CVE-2026-125208, CVE-2026-125270)
 #
+# And the fixes FFmpeg's release/9.1 branch has gained since the n9.1 tag
+# (they will be 9.1.1), as far as they are in code this build compiles. The
+# three lcevc commits and the configure change for libmp3lame are not:
+#
+#   b2efecd       avformat/cafdec: reject out of range priming and remainder
+#                 frames
+#   19aaa5e       avformat/http: treat unknown-length clean EOF as EOF, not
+#                 EIO
+#   b19b76d       avcodec/libx265: set has_b_frames
+#
 # Each fix has a marker line. A release that already carries the fix is left
 # alone, and the patch file says when it can go. A fix that no longer applies
 # stops the build: silently building without it is the one outcome this
@@ -50,5 +60,11 @@ backport ffmpeg-jpegls-16bit-line-interleaved.patch libavcodec/jpeglsdec.c \
     "only single component scans can have more than 8 bits"
 backport ffmpeg-v4l2-buffer-alignment.patch libavcodec/v4l2_buffers.c \
     "v4l2_buffer_swframe_to_single_buffer"
+backport ffmpeg-cafdec-priming-remainder.patch libavformat/cafdec.c \
+    "priming > INT32_MAX || caf->remainder > INT32_MAX"
+backport ffmpeg-http-unknown-length-eof.patch libavformat/http.c \
+    "The peer closed before the next chunk header."
+backport ffmpeg-libx265-has-b-frames.patch libavcodec/libx265.c \
+    "x265 may adjust the B-frame settings when opening the encoder"
 
 exit 0

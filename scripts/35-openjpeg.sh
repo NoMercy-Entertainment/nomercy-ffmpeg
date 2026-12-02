@@ -51,6 +51,14 @@ rm -rf /build/libjpeg-turbo
 
 #region openjpeg
 cd /build/openjpeg
+# CVE-2026-6192: the fix is on openjpeg's master and in no release (2.5.4 is
+# the newest tag). The patch must apply, and the fix must be in the tree
+# afterwards.
+git apply /scripts/includes/openjpeg-pi-encode-overflow.patch || { log "Error: openjpeg-pi-encode-overflow.patch does not apply to openjpeg"; exit 1; }
+if [[ $(grep -c 'l_step_l <= UINT_MAX / l_tcp->numlayers' src/lib/openjp2/pi.c) -ne 1 ]]; then
+    log "Error: the overflow check (CVE-2026-6192) is not in openjpeg src/lib/openjp2/pi.c after applying the patch"
+    exit 1
+fi
 mkdir build && cd build
 cmake -S .. -B . \
     ${CMAKE_COMMON_ARG} \

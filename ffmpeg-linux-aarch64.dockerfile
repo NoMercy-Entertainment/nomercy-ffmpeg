@@ -21,7 +21,7 @@ ARG BASE_TAG=latest
 # 24.04 ones below. The kernel headers are not taken: the build keeps the
 # 6.8 headers of the base image. The image is pinned by digest; the cross
 # glibc package of 22.04 has one version (2.35-0ubuntu1cross3).
-FROM ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS glibc235-sysroot
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS glibc235-sysroot
 RUN apt-get update >/dev/null 2>&1 \
     && apt-get install -y --no-install-recommends libc6-dev-arm64-cross >/dev/null 2>&1 \
     && mkdir -p /sysroot \

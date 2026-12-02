@@ -1,4 +1,9 @@
-FROM nvidia/cuda:12.9.1-devel-ubuntu24.04 AS ffmpeg-base
+# CUDA stays on the 12.9 line on purpose. The CUDA filters are compiled by
+# nvcc into PTX that the user's driver compiles at run time. CUDA 13 cannot
+# target Pascal (GTX 10-series) any more and needs driver 580 or newer;
+# 12.9 keeps Pascal and driver 575/576, which is what every release so far
+# ran on. 12.9.2 carries the same nvcc (12.9.86) as 12.9.1.
+FROM nvidia/cuda:12.9.2-devel-ubuntu24.04 AS ffmpeg-base
 
 LABEL maintainer="Phillippe Pelzer"
 LABEL version="1.0.0"
@@ -19,70 +24,71 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # (9.1.1) changes only this one.
 ENV ffmpeg_version=9.1 \
     ffmpeg_source_version=9.1 \
-    iconv_version=1.19 \
+    iconv_version=1.19.1 \
     libxml2_version=2.15 \
     zlib_version=1.4 \
     fftw3_version=3.3.11 \
     freetype_version=2-15-0 \
-    fribidi_version=1.0.16 \
+    fribidi_version=1.0.18 \
     libogg_version=1.3.6 \
-    openssl_version=4.0.3 \
-    fontconfig_version=2.18.1 \
+    openssl_version=4.0.4 \
+    openssl_commit=17b1bb350226597ba99c8670164dc63576f0d715 \
+    fontconfig_version=2.18.4 \
     libpciaccess_version=0.19 \
     xcbproto_version=1.17.0 \
-    xorgproto_version=2025.1 \
-    xtranx_version=1.5.2 \
+    xorgproto_version=2026.1 \
+    xtranx_version=1.6.0 \
     libxcb_version=1.17.0 \
     libx11_version=1.8.14 \
     libXfixed_version=6.0.2 \
     libdrm_version=2.4.134 \
-    harfbuzz_version=15.1.0 \
-    vulkan_headers_version=1.4.353 \
+    harfbuzz_version=15.2.0 \
+    vulkan_headers_version=1.4.369 \
     libudfread_version=1.2.0 \
     libvorbis_version=1.3.7 \
-    libvmaf_version=3.1.0 \
-    avisynth_version=3.7.5 \
-    chromaprint_version=1.6.0 \
+    libvmaf_version=3.2.1 \
+    avisynth_version=3.7.6 \
+    chromaprint_version=1.6.2 \
     libass_version=0.17.5 \
     libva_version=2.24.1 \
-    libgpg_error_version=1.61 \
-    libgcrypt_version=1.12.2 \
+    libgpg_error_version=1.62 \
+    libgcrypt_version=1.12.4 \
     libbdplus_version=0.2.0 \
     libaacs_version=0.11.1 \
-    libbluray_version=1.4.1 \
+    libbluray_version=1.5.2 \
     libcddb_version=1.3.2 \
-    libcdio_version=2.3.0 \
+    libcdio_version=2.4.0 \
     libcdio_paranoia_version=2.0.2 \
-    dav1d_version=1.5.3 \
+    dav1d_version=1.5.5 \
     davs2_version=1.7 \
     rav1e_version=0.8.1 \
     libsrt_version=1.5.7 \
     twolame_version=0.4.0 \
-    mp3lame_version=3.100 \
-    fdk_aac_version=2.0.3 \
+    mp3lame_version=4.0 \
+    fdk_aac_version=3.0.0 \
     opus_version=1.6.1 \
     libaom_version=3.15.3 \
     libtheora_version=1.2.0 \
     libvpx_version=1.17.0 \
     x264_version=stable \
-    x265_version=4.1 \
+    x265_version=4.2 \
     xavs2_version=1.4 \
     xvid_version=1.3.7 \
     libwebp_version=1.6.0 \
     openjpeg_version=2.5.4 \
     jpegsrc_version=10 \
     zimg_version=3.0.6 \
-    frei0r_version=3.2.1 \
-    libvpl_version=2.16.0 \
-    libsvtav1_version=4.1.0 \
+    frei0r_version=3.7.1 \
+    libvpl_version=2.17.0 \
+    libsvtav1_version=4.3.0 \
     amf_version=1.5.2 \
-    nvcodec_version=13.0.19.0 \
+    nvcodec_version=13.0.19.1 \
     leptonica_version=1.87.0 \
-    libtesseract_version=5.5.4 \
+    libtesseract_version=5.5.5 \
     sdl2_version=2.32.10 \
-    shaderc_version=2026.2 \
-    spirv_cross_checkout=1a6169566c73d3da552748fc372fe2bbb856e46e \
-    libplacebo_version=7.360.1
+    shaderc_version=2026.4 \
+    spirv_cross_checkout=f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7 \
+    libplacebo_version=7.387.0
 
 # Dependencies for building ffmpeg
 RUN echo "------------------------------------------------------" \
@@ -243,7 +249,10 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading iconv" \
-    && retry wget -O libiconv.tar.gz https://github.com/NoMercy-CI-Mirrors/sources/releases/download/libiconv-${iconv_version}/libiconv-${iconv_version}.tar.gz \
+    && fetch-pinned libiconv.tar.gz 9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab \
+        https://github.com/NoMercy-CI-Mirrors/sources/releases/download/libiconv-${iconv_version}/libiconv-${iconv_version}.tar.gz \
+        https://ftpmirror.gnu.org/libiconv/libiconv-${iconv_version}.tar.gz \
+        https://ftp.gnu.org/gnu/libiconv/libiconv-${iconv_version}.tar.gz \
     && tar -xvf libiconv.tar.gz >/dev/null 2>&1 && rm libiconv.tar.gz && mv libiconv-* iconv \
     # && git clone --branch v${iconv_version} https://github.com/NoMercy-CI-Mirrors/libiconv.git iconv >/dev/null 2>&1 \
     && echo "✅ Download completed successfully" \
@@ -315,11 +324,19 @@ RUN \
     && echo "------------------------------------------------------"
 
 # Download openssl
+#
+# 4.0.4 (2026-12-01) carries the fixes of OpenSSL's advisories of 2026-11-10,
+# -17 and -24: CVE-2026-88822, -88823, -95691, -95692, -107496 (11-10),
+# -35190, -107493, -124709 (11-17), -107494, -121482, -84784, -84785, -84786
+# (11-24), and the AES-SIV fix a35cd3a5 (CVE-2026-120666). The tag is checked
+# against the commit it had when it was taken, so the image holds exactly it.
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading openssl" \
     && retry git clone --branch openssl-${openssl_version} https://github.com/openssl/openssl.git openssl \
-    && cd openssl && git submodule update --init --recursive --depth=1 >/dev/null 2>&1 && cd ..
+    && cd openssl \
+    && test "$(git rev-parse HEAD)" = "${openssl_commit}" \
+    && git submodule update --init --recursive --depth=1 >/dev/null 2>&1 && cd ..
 
 # Download fontconfig
 RUN \
@@ -583,7 +600,9 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading mp3lame" \
-    && retry wget -O mp3lame.tar.gz https://github.com/NoMercy-CI-Mirrors/sources/releases/download/lame-${mp3lame_version}/lame-${mp3lame_version}.tar.gz \
+    && fetch-pinned mp3lame.tar.gz 3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb \
+        https://github.com/NoMercy-CI-Mirrors/sources/releases/download/lame-${mp3lame_version}/lame-${mp3lame_version}.tar.gz \
+        https://downloads.sourceforge.net/project/lame/lame/${mp3lame_version}/lame-${mp3lame_version}.tar.gz \
     && tar -xzf mp3lame.tar.gz >/dev/null 2>&1 && rm mp3lame.tar.gz && mv lame-${mp3lame_version} lame \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
@@ -649,7 +668,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading x265" \
-    && retry git clone --branch Release_${x265_version} https://github.com/NoMercy-CI-Mirrors/x265_git.git x265 \
+    && retry git clone --branch ${x265_version} https://github.com/NoMercy-CI-Mirrors/x265_git.git x265 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -761,7 +780,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libjpeg-turbo" \
-    && retry git clone --branch 3.1.0 https://github.com/libjpeg-turbo/libjpeg-turbo.git /build/libjpeg-turbo \
+    && retry git clone --branch 3.2.1 https://github.com/libjpeg-turbo/libjpeg-turbo.git /build/libjpeg-turbo \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 

@@ -167,4 +167,34 @@ else
     exit 1
 fi
 
+log "Step 4: The matrix-product precision call and the ggml that is installed"
+# af_stemsplit.c up to 2.0.1 asks for F32 accumulation in its matrix products
+# with ggml_mul_mat_set_prec(). ggml 1.0 (whisper.cpp v1.9.6) no longer has
+# that name; it has ggml_prec_set_acc(), which for a MUL_MAT tensor stores the
+# same value in the same place (op_params[0], and GGML_PREC_F32 is 10 in both;
+# read in ggml.c of v1.9.1 and of v1.9.6). So the old name is mapped onto the
+# new one at compile time, here, and not by editing the filter's source.
+#
+# Only when it is needed: the source still uses the old name and the installed
+# ggml.h has only the new one. A filter release that calls ggml_prec_set_acc()
+# itself makes this step do nothing. A ggml that has neither name stops the
+# build here, where the reason is known, and not in ffmpeg's make.
+stemsplit_src=/build/ffmpeg/libavfilter/af_stemsplit.c
+stemsplit_ggml_h="${PREFIX}/include/ggml.h"
+if [[ ! -f "${stemsplit_ggml_h}" ]]; then
+    log "  ✗ ERROR: ${stemsplit_ggml_h} is missing (48-whisper.sh must have run)"
+    exit 1
+fi
+if ! grep -q 'ggml_mul_mat_set_prec' "${stemsplit_src}"; then
+    log "  ✓ af_stemsplit.c does not call ggml_mul_mat_set_prec, nothing to map"
+elif grep -q 'ggml_mul_mat_set_prec' "${stemsplit_ggml_h}"; then
+    log "  ✓ ggml.h declares ggml_mul_mat_set_prec, nothing to map"
+elif grep -q 'ggml_prec_set_acc' "${stemsplit_ggml_h}"; then
+    add_cflag "-Dggml_mul_mat_set_prec=ggml_prec_set_acc" >/dev/null
+    log "  ✓ ggml_mul_mat_set_prec is compiled as ggml_prec_set_acc (ggml 1.0)"
+else
+    log "  ✗ ERROR: af_stemsplit.c calls ggml_mul_mat_set_prec, and ${stemsplit_ggml_h} has neither it nor ggml_prec_set_acc"
+    exit 1
+fi
+
 exit 0

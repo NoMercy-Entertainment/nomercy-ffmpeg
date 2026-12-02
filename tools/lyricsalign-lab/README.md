@@ -6,7 +6,7 @@ and the real build steps (`scripts/65-espeak-ng.sh`, `scripts/66-lyricsalign.sh`
 The platform dockerfiles take hours per iteration; this is where the filter is
 developed and where its gates are run before those builds.
 
-Nothing from here is shipped. The ggml inside is whisper.cpp v1.9.1 built for
+Nothing from here is shipped. The ggml inside is whisper.cpp v1.9.6 built for
 the CPU at the haswell level, in the fixed-level shape the darwin platforms use.
 
 ## Use

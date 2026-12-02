@@ -1,6 +1,6 @@
 #!/bin/bash
 
-whisper_version=1.9.1
+whisper_version=1.9.6
 
 rm -f /ffmpeg_build.log
 touch /ffmpeg_build.log
@@ -8,44 +8,37 @@ touch /ffmpeg_build.log
 mkdir -p /build/whisper
 cd /build/whisper
 
-git clone --branch v${whisper_version} https://github.com/ggml-org/whisper.cpp.git .
+# retry: GitHub answers an anonymous clone with an authentication prompt now
+# and then, and without a check the first thing to fail was a grep further
+# down, with a message about something else.
+retry git clone --branch v${whisper_version} https://github.com/ggml-org/whisper.cpp.git . \
+    || { log "Error: cloning whisper.cpp v${whisper_version} failed"; exit 1; }
 
 rm -rf build
 
-# DTW on a decode window shorter than ~160 ms aborts the whole ffmpeg process
-# in v1.9.1 (WHISPER_ASSERT in the DTW median filter, #113). Upstream fixed it
-# in a46fadb, which no release contains yet; the patch file says when to drop
-# it. git apply refuses a patch whose context no longer matches, and the grep
-# confirms the new code is really there, so a whisper.cpp bump cannot lose
-# this fix silently.
-git apply /scripts/includes/whisper-dtw-median-filter.patch \
-    || { log "Error: whisper-dtw-median-filter.patch does not apply to whisper.cpp v${whisper_version}"; exit 1; }
-if [[ $(grep -c 'narrow the filter instead of aborting' src/whisper.cpp) -ne 1 ]]; then
-    log "Error: the DTW median-filter fix is not in src/whisper.cpp after applying the patch"
-    exit 1
-fi
-log "Applied whisper.cpp DTW median-filter backport (a46fadb)"
-
-# Four security fixes of v1.9.5, taken alone so ggml stays the one every
-# whisper/stemsplit/lyricsalign gate was measured on (the patch header lists
-# them; CVE-2026-110810 and CVE-2026-116840 are two). The one hunk in ggml
-# is in the GGUF loader's size check, which no computation reads. Same rule
-# as above: the patch must apply, and each fix must be in the tree afterwards.
-git apply /scripts/includes/whisper-security-backports.patch \
-    || { log "Error: whisper-security-backports.patch does not apply to whisper.cpp v${whisper_version}"; exit 1; }
-if [[ $(grep -c 'invalid ttype %d in model file' src/whisper.cpp) -ne 2 ]]; then
-    log "Error: the ttype checks (CVE-2026-110810) are not in src/whisper.cpp after applying the patch"
-    exit 1
-fi
-if ! grep -q 'invalid n_dims' src/whisper.cpp; then
-    log "Error: the n_dims check is not in src/whisper.cpp after applying the patch"
-    exit 1
-fi
-if ! grep -q 'overflows after padding' ggml/src/gguf.cpp; then
-    log "Error: the padding check (CVE-2026-116840) is not in ggml/src/gguf.cpp after applying the patch"
-    exit 1
-fi
-log "Applied whisper.cpp security backports (60c0be6 CVE-2026-110810, df1547b, 8631825, 6e48a36 CVE-2026-116840)"
+# Fixes this repository carried as patches on v1.9.1 and that v1.9.6 has
+# itself: the DTW median filter on a short decode window (#113, a46fadb), the
+# four fixes of v1.9.5 (three checks on a model file, CVE-2026-110810 and
+# CVE-2026-116840 among them, and the clamp on very short audio,
+# CVE-2026-17512) and the ggml memory fixes of v1.9.6. They are not applied
+# any more, only looked for, so that a later change of version cannot lose
+# one of them without the build saying so.
+nm_have() {  # nm_have <count> <pattern> <file> <what>
+    if [[ $(grep -c -- "$2" "$3") -ne $1 ]]; then
+        log "Error: $4 is not in $3 of whisper.cpp v${whisper_version} (expected $1 match(es) of: $2)"
+        exit 1
+    fi
+}
+nm_have 1 'narrow the filter instead of aborting' src/whisper.cpp "the DTW median-filter fix"
+nm_have 2 'invalid ttype %d in model file' src/whisper.cpp "the ttype check (CVE-2026-110810)"
+nm_have 2 'invalid n_dims' src/whisper.cpp "the n_dims check"
+nm_have 1 'samples + 1 + n_reflect' src/whisper.cpp "the reflective-pad clamp (CVE-2026-17512)"
+nm_have 1 'overflows after padding' ggml/src/gguf.cpp "the padding check (CVE-2026-116840)"
+nm_have 2 'GGML_ASSERT(offset < (size_t)(1 << 30));' ggml/src/ggml.c "the ggml_acc offset check"
+nm_have 4 'GGML_ASSERT(shift[0-3] > -a->ne\[[0-3]\] && shift[0-3] < a->ne\[[0-3]\]);' ggml/src/ggml.c "the ggml_roll bounds check"
+nm_have 1 'vkEnumerateInstanceVersion == nullptr' ggml/src/ggml-vulkan/ggml-vulkan.cpp "the null check on vkEnumerateInstanceVersion"
+nm_have 2 '(uint64_t) im\*args.ne1\*args.ne0' ggml/src/ggml-metal/kernels/mul_mm.metal "the 64-bit output offset of kernel_mul_mm"
+log "whisper.cpp v${whisper_version}: the fixes formerly applied as patches are in the tree"
 
 # chmod +x ./models/download-ggml-model.sh
 # ./models/download-ggml-model.sh base
@@ -64,9 +57,9 @@ fi
 
 # --- Vulkan GPU backend ----------------------------------------------------
 #
-# ggml's Vulkan backend needs three symbols from the Vulkan loader. Linking the
+# ggml's Vulkan backend needs four symbols from the Vulkan loader. Linking the
 # real loader would make these static binaries depend on a shared library most
-# machines do not have, so scripts/includes/vk_loader_shim.c supplies those three
+# machines do not have, so scripts/includes/vk_loader_shim.c supplies those four
 # and opens the system loader at first use instead. The backend stays built in
 # and Vulkan stays optional: no driver means the CPU backend is used.
 #
@@ -388,45 +381,49 @@ else
     fi
 
     if [[ ${NM_METAL:-0} == 1 ]]; then
-        # GGML_METAL_EMBED_LIBRARY .incbin's the shader source into the
-        # __DATA,__ggml_metallib section of the ggml-metal-embed.s.o member of
-        # libggml-metal.a (measured 610,048 B object / 609,531 B section, on
-        # whisper.cpp v1.9.1 / ggml 0.15.1). The failure mode this guards against is
-        # a VALID-LOOKING build with a MISSING, EMPTY or TRUNCATED blob: the
-        # residency-sets sed above touches a different file, but a whisper.cpp bump
-        # that changes ggml's own shader-merge step could hand the assembler a
-        # short or zero-length file, and everything downstream -- .incbin, the
-        # archive, the link -- can still succeed. Metal only fails once a real Mac
-        # calls newLibraryWithSource: on incomplete source.
+        # GGML_METAL_EMBED_LIBRARY puts the shader source into libggml-metal.a.
+        # Up to whisper.cpp v1.9.1 that was one member, ggml-metal-embed.s.o
+        # (about 610 KB). v1.9.6 splits it: one member per kernel file,
+        # ggml-metal-embed-<kind>.s.o, each holding that kernel's source with
+        # the shared headers it includes in front of it.
         #
-        # A Mach-O section header's "size" field is the archive's own claim about
-        # itself, not proof the bytes are actually there: `otool -l` on this same
-        # archive truncated after the header still reports "size 0x94cfb" *and*
-        # "(past end of file)" right next to it, and a parse that reads only the
-        # size field -- discarding that annotation -- reports a healthy blob on a
-        # truncated one. So measure the bytes instead of trusting any header field:
-        # extract the member with `ar p` and count what actually comes out. On a
-        # good archive that is 610,048 bytes and `ar` exits 0; on a copy of this
-        # same archive truncated from 896,544 to 700,000 bytes with headers intact,
-        # `ar`'s own short read hands back only 413,504 bytes -- which is still
-        # above a byte-count-only floor, so `ar`'s own non-zero exit status is
-        # checked too (via `set -o pipefail` scoped to this one command
-        # substitution, since `x=$(cmd | wc -c)` runs the pipe in a subshell and
-        # leaves $? as wc's status, with PIPESTATUS not visible out here); on an
-        # empty or missing archive it is 0 bytes and `ar` also exits non-zero
-        # either way. Both signals are required: the exit status alone would miss
-        # a build that legitimately produces a zero-length member and exits 0
-        # (not a short read, but still not a usable blob), and the byte count
-        # alone is exactly what let the 700,000-byte truncation above pass before.
-        # Assert a floor, not an exact size, so an upstream shader change does not
-        # break this build but a missing, empty or truncated one does.
+        # What this guards against is a build that looks fine with a blob that
+        # is missing, empty or cut short: the assembler's .incbin, the archive
+        # and the link all succeed on it, and Metal only fails on a real Mac,
+        # in newLibraryWithSource:. A section header's size field is the
+        # archive's own claim about itself and survives a truncation
+        # (`otool -l` on a cut archive still prints the full size, with "past
+        # end of file" next to it), so the bytes are measured instead: every
+        # member is pulled out with `ar p` and must be at least as large as
+        # the kernel file it embeds. `ar`'s exit status is checked as well,
+        # through pipefail scoped to that one command substitution: a short
+        # read is the only sign `ar` gives of a cut archive, and a cut member
+        # can still be larger than the floor.
+        #
+        # The list of kernels is ggml's own: the kernels/<kind>.metal lines of
+        # its CMakeLists.txt (36 in v1.9.6). Absolute paths: this runs in the
+        # build directory, not in the source tree.
         nm_metal_archive="${PREFIX}/lib/libggml-metal.a"
-        nm_metal_blob=$(set -o pipefail; ${AR:-ar} p "${nm_metal_archive}" ggml-metal-embed.s.o 2>/dev/null | wc -c)
-        nm_metal_ar_status=$?
-        if [[ ${nm_metal_ar_status} -ne 0 || ${nm_metal_blob:-0} -le 400000 ]]; then
-            log "Error: embedded Metal shader blob is ${nm_metal_blob:-0} bytes (ar exit ${nm_metal_ar_status}), expected ~600 KB -- GGML_METAL_EMBED_LIBRARY did not take, or ${nm_metal_archive} is missing, empty or truncated"
+        nm_metal_kinds=$(grep -o -E '^ *kernels/[a-z0-9_]+[.]metal *$' /build/whisper/ggml/src/ggml-metal/CMakeLists.txt \
+            | tr -d ' ' | cut -d/ -f2 | cut -d. -f1 | sort -u)
+        nm_metal_count=0
+        nm_metal_total=0
+        for nm_metal_kind in ${nm_metal_kinds}; do
+            nm_metal_src_bytes=$(wc -c <"/build/whisper/ggml/src/ggml-metal/kernels/${nm_metal_kind}.metal")
+            nm_metal_blob=$(set -o pipefail; ${AR:-ar} p "${nm_metal_archive}" "ggml-metal-embed-${nm_metal_kind}.s.o" 2>/dev/null | wc -c)
+            nm_metal_ar_status=$?
+            if [[ ${nm_metal_ar_status} -ne 0 || ${nm_metal_src_bytes:-0} -le 0 || ${nm_metal_blob:-0} -lt ${nm_metal_src_bytes:-0} ]]; then
+                log "Error: embedded Metal shader source '${nm_metal_kind}' is ${nm_metal_blob:-0} bytes in ${nm_metal_archive} (ar exit ${nm_metal_ar_status}); its kernel file is ${nm_metal_src_bytes:-0} bytes -- GGML_METAL_EMBED_LIBRARY did not take, or the archive is missing, empty or truncated"
+                exit 1
+            fi
+            nm_metal_count=$((nm_metal_count + 1))
+            nm_metal_total=$((nm_metal_total + nm_metal_blob))
+        done
+        if [[ ${nm_metal_count} -lt 30 ]]; then
+            log "Error: ggml's CMakeLists.txt lists ${nm_metal_count} Metal kernel files (36 in whisper.cpp v1.9.6) -- has its layout changed?"
             exit 1
         fi
+        log "Metal: ${nm_metal_count} embedded kernel sources in libggml-metal.a, ${nm_metal_total} bytes"
     fi
 fi
 
@@ -575,7 +572,7 @@ if [[ ${NM_SKIP_VARIANTS} != "1" ]]; then
     # The Vulkan loader shim rides along in this same archive (see
     # scripts/includes/vk_loader_shim.c's header comment): ggml-vulkan is a
     # separate, unmodified archive named directly in whisper.pc's Libs: line
-    # (below), but its three undefined loader symbols need to resolve against
+    # (below), but its four undefined loader symbols need to resolve against
     # something, and this is that something.
     nm_vk_shim_obj=""
     if [[ ${NM_VULKAN} == 1 ]]; then
@@ -619,6 +616,27 @@ if [[ ${NM_SKIP_VARIANTS} != "1" ]]; then
             exit 1
         fi
         nm_vk_shim_obj=${nm_variant_dir}/vk_loader_shim.o
+        # Every Vulkan function the archive leaves undefined has to be one the
+        # shim defines. whisper.cpp v1.9.6 added a fourth (vkGetDeviceProcAddr),
+        # and the first thing that noticed was ffmpeg's configure, an hour
+        # later, with "whisper >= 1.7.5 not found using pkg-config". An empty
+        # list from nm is refused for the same reason as above: it would pass
+        # on any archive.
+        nm_vk_names() {  # nm_vk_names <--undefined-only|--defined-only> <file>
+            ${NM_NM} "$1" "$2" 2>/dev/null | awk '{print $NF}' | grep -E '^_?vk[A-Z]' | sed 's/^_//' | sort -u
+        }
+        nm_vk_wanted=$(comm -23 <(nm_vk_names --undefined-only "${nm_vk_archive}") <(nm_vk_names --defined-only "${nm_vk_archive}"))
+        nm_vk_shimmed=$(nm_vk_names --defined-only "${nm_vk_shim_obj}")
+        if [[ -z ${nm_vk_wanted} || -z ${nm_vk_shimmed} ]]; then
+            log "Error: ${NM_NM} listed no Vulkan loader symbols for ${nm_vk_archive} or for vk_loader_shim.o; the loader-symbol check cannot run"
+            exit 1
+        fi
+        nm_vk_unshimmed=$(comm -23 <(echo "${nm_vk_wanted}") <(echo "${nm_vk_shimmed}") | xargs)
+        if [[ -n ${nm_vk_unshimmed} ]]; then
+            log "Error: ${nm_vk_archive} needs Vulkan loader symbols that scripts/includes/vk_loader_shim.c does not define: ${nm_vk_unshimmed}"
+            exit 1
+        fi
+        log "Vulkan loader symbols needed by ggml-vulkan and defined by the shim: $(echo "${nm_vk_wanted}" | xargs)"
     fi
 
     rm -f ${PREFIX}/lib/libggml-cpu-variants.a
@@ -750,7 +768,7 @@ fi
 rm -rf ${PREFIX}/lib/pkgconfig/whisper.pc
 nm_cpu_lib="ggml-cpu-variants"
 [[ ${NM_SKIP_VARIANTS} == "1" ]] && nm_cpu_lib="ggml-cpu"
-# ggml-vulkan's three undefined loader symbols (see vk_loader_shim.c) are only
+# ggml-vulkan's four undefined loader symbols (see vk_loader_shim.c) are only
 # resolved by the shim packed into libggml-cpu-variants.a. A static linker
 # resolves left to right, so -lggml-vulkan MUST come before -l${nm_cpu_lib} in
 # this Libs: line, or those symbols are still undefined when ffmpeg links.

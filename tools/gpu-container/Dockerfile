@@ -8,7 +8,7 @@ ARG MESA_VERSION=25.0.7
 ARG MESA_SHA256=592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
 ARG DXHEADERS_REV=48a762973271c5a75869946bf1fdbc489a628a5c
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
-    Mako==1.3.10 PyYAML==6.0.2 packaging==24.2 ply==3.11
+    Mako==1.4.2 PyYAML==6.0.2 packaging==24.2 ply==3.11
 WORKDIR /build
 RUN git clone --depth 1 --branch v1.614.1 https://github.com/microsoft/DirectX-Headers.git \
     && test "$(git -C DirectX-Headers rev-parse HEAD)" = "${DXHEADERS_REV}" \

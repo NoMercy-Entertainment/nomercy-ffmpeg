@@ -33,8 +33,8 @@
 #          ffmpeg-windows-aarch64.dockerfile for why GCC was abandoned):
 #
 #          1. Its linker is ld.lld, whose MinGW driver does not implement -r
-#             at all ("lld: error: unknown argument: -r", verified against the
-#             pinned llvm-mingw 20260728). No other tool in the image can
+#             at all ("lld: error: unknown argument: -r", verified against
+#             llvm-mingw 20260728, the pin at the time). No other tool in the image can
 #             partial-link aarch64 PE: GNU ld has no aarch64 PE emulation
 #             ("relocatable linking with relocations from format
 #             pe-aarch64-little to format elf64-littleaarch64 is not

@@ -42,16 +42,17 @@ fi
 # have advisories with a fixed release: crossbeam-epoch 0.9.18
 # (RUSTSEC-2026-0204, fixed in 0.9.20, reached through rayon) and anyhow
 # 1.0.98 (RUSTSEC-2026-0190, fixed in 1.0.103). Both are semver-compatible,
-# so move only these two in the lock file and check that it took.
-cargo update -p crossbeam-epoch --precise 0.9.20 2>&1 | log -a
+# so move only these two in the lock file, to their newest releases, and
+# check that it took.
+cargo update -p crossbeam-epoch --precise 0.9.21 2>&1 | log -a
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi
-cargo update -p anyhow --precise 1.0.103 2>&1 | log -a
+cargo update -p anyhow --precise 1.0.105 2>&1 | log -a
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi
-for locked in 'crossbeam-epoch 0.9.20' 'anyhow 1.0.103'; do
+for locked in 'crossbeam-epoch 0.9.21' 'anyhow 1.0.105'; do
     if ! grep -A1 "^name = \"${locked% *}\"$" Cargo.lock | grep -q "^version = \"${locked#* }\"$"; then
         log "rav1e: Cargo.lock does not have ${locked} after cargo update"
         exit 1

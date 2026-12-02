@@ -272,7 +272,7 @@ stemsplit_auto_backends_announced() { # bin, list
 #
 # Two independent strings, either of which is enough: "ggml_vulkan" is
 # ggml-vulkan.cpp's own log prefix, and vkGetInstanceProcAddr is one of the
-# three loader symbols scripts/includes/vk_loader_shim.c defines. Checking the
+# four loader symbols scripts/includes/vk_loader_shim.c defines. Checking the
 # shim symbol matters as much as the backend: ggml-vulkan.a without the shim
 # does not link at all, but a future refactor that dropped the shim while
 # keeping the backend would produce a binary that cannot open a loader on any

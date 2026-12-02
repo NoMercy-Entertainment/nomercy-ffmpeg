@@ -69,7 +69,7 @@ includedir=\${prefix}/include
 
 Name: whisper
 Description: Port of OpenAI's Whisper model in C/C++ (lab build, CPU only)
-Version: 1.9.1
+Version: 1.9.6
 Libs: -L\${libdir} -lggml -lggml-base -lwhisper -lggml -lggml-base -lggml-cpu -lggml-cpu-variants -lggml-base
 Libs.private: -lstdc++ -lm -lpthread
 Cflags: -I\${includedir}
@@ -103,7 +103,7 @@ cp /scripts/includes/nm_whisper_words.h ${FF}/libavfilter/nm_whisper_words.h
 [[ -f /scripts/includes/nm_ggml_threads.h ]] && cp /scripts/includes/nm_ggml_threads.h ${FF}/libavfilter/nm_ggml_threads.h
 echo "✓ af_whisper.c"
 # amerge and pan: the lyrics-creator eval harness makes its backing with them (the mix minus the stem).
-FILTERS="whisper,anullsrc,aresample,aformat,atrim,asetnsamples,sine,aevalsrc,amix,volume,asplit,apad,ametadata,anull,amerge,pan"
+FILTERS="whisper,anullsrc,aresample,aformat,atrim,asetnsamples,sine,aevalsrc,amix,volume,asplit,apad,ametadata,anull,amerge,pan,concat"
 if [[ -f ${REPO}/scripts/66-lyricsalign.sh ]]; then
 	cp "${REPO}/scripts/66-lyricsalign.sh" /scripts/66-lyricsalign.sh && sed -i 's/\r$//' /scripts/66-lyricsalign.sh
 	run_step /scripts/66-lyricsalign.sh

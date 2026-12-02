@@ -15,7 +15,11 @@ if [[ ${TARGET_OS} == "windows" && ${ARCH} == "aarch64" ]]; then
     # the hardware floor for every Windows-on-ARM device, which is not worth a
     # marginal encoder speedup. SVE/SVE2 are off regardless: no shipping
     # Windows-on-ARM part implements them.
-    EXTRA_CONFIGURE_ARGS="-DENABLE_NEON_DOTPROD=OFF -DENABLE_NEON_I8MM=OFF -DENABLE_SVE=OFF -DENABLE_SVE2=OFF"
+    #
+    # 4.3.0 added a set of the same kind, ARM_CRC32 (-march=armv8-a+crc, for
+    # one hash function), and it fails the same way ("requires target feature
+    # 'crc'"). It is switched off with the others; the C version is used.
+    EXTRA_CONFIGURE_ARGS="-DENABLE_NEON_DOTPROD=OFF -DENABLE_NEON_I8MM=OFF -DENABLE_SVE=OFF -DENABLE_SVE2=OFF -DENABLE_ARM_CRC32=OFF"
 elif [[ ${TARGET_OS} == "darwin" && ${ARCH} == "x86_64" ]]; then
     EXTRA_CONFIGURE_ARGS="-DCPUINFO_ARCHITECTURE=${ARCH} \
                           -DCMAKE_SYSTEM_PROCESSOR=${ARCH} -Wno-dev \

@@ -9,31 +9,31 @@ Without Metal 3 ggml_metal_device_supports_op() refuses the matrix products
 and the graph bounces between GPU and CPU. NOMERCY_GGML_METAL=1 takes the
 default device regardless (for measuring a GPU this rule leaves out).
 
-Applied by scripts/48-whisper.sh to the pinned v1.9.1 checkout, after the
+Applied by scripts/48-whisper.sh to the pinned v1.9.6 checkout, after the
 residency-sets sed. Not sent upstream: upstream offers the device on every
 Mac and leaves the choice to the application.
 
 diff --git a/ggml/src/ggml-metal/ggml-metal-device.h b/ggml/src/ggml-metal/ggml-metal-device.h
-index 4a3ebb5..fb338fb 100644
+index 4053a62..19eb0bd 100644
 --- a/ggml/src/ggml-metal/ggml-metal-device.h
 +++ b/ggml/src/ggml-metal/ggml-metal-device.h
-@@ -269,6 +269,10 @@ void ggml_metal_event_encode_signal(ggml_metal_event_t ev, ggml_metal_cmd_buf_t
+@@ -323,6 +323,10 @@ void ggml_metal_event_encode_signal(ggml_metal_event_t ev, ggml_metal_cmd_buf_t
  void ggml_metal_event_encode_wait  (ggml_metal_event_t ev, ggml_metal_cmd_buf_t cmd_buf);
  
- ggml_metal_device_t ggml_metal_device_init(int device);
+ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices);
 +
 +// NoMercy: false when the default Metal device should not be offered at all
 +// (see the definition in ggml-metal-device.m)
 +bool nm_ggml_metal_default_device_usable(void);
  void ggml_metal_device_free(ggml_metal_device_t dev);
  
- ggml_metal_device_t ggml_metal_device_get(int device);
+ ggml_metal_device_t ggml_metal_device_get(int device, int n_devices);
 diff --git a/ggml/src/ggml-metal/ggml-metal-device.m b/ggml/src/ggml-metal/ggml-metal-device.m
-index 611221f..6ed546b 100644
+index 0a07a76..57e7532 100644
 --- a/ggml/src/ggml-metal/ggml-metal-device.m
 +++ b/ggml/src/ggml-metal/ggml-metal-device.m
-@@ -676,6 +676,62 @@ static enum ggml_metal_device_id ggml_metal_device_id_parse(const char * name) {
-     return GGML_METAL_DEVICE_GENERIC;
+@@ -1108,6 +1108,62 @@ const char * ggml_metal_device_id_token(enum ggml_metal_device_id id) {
+     return "GGML_METAL_DEVICE_GENERIC";
  }
  
 +// NoMercy: decide whether the Metal backend registers a device at all.
@@ -92,14 +92,14 @@ index 611221f..6ed546b 100644
 +#endif
 +}
 +
- ggml_metal_device_t ggml_metal_device_init(int device) {
+ ggml_metal_device_t ggml_metal_device_init(int device, int n_devices) {
      ggml_metal_device_t dev = calloc(1, sizeof(struct ggml_metal_device));
  
 diff --git a/ggml/src/ggml-metal/ggml-metal.cpp b/ggml/src/ggml-metal/ggml-metal.cpp
-index a1003b3..2744c71 100644
+index 9bed642..edff182 100644
 --- a/ggml/src/ggml-metal/ggml-metal.cpp
 +++ b/ggml/src/ggml-metal/ggml-metal.cpp
-@@ -590,6 +590,11 @@ static ggml_guid_t ggml_backend_metal_guid(void) {
+@@ -682,6 +682,11 @@ static ggml_guid_t ggml_backend_metal_guid(void) {
  }
  
  ggml_backend_t ggml_backend_metal_init(void) {
@@ -111,7 +111,7 @@ index a1003b3..2744c71 100644
      ggml_backend_dev_t dev = ggml_backend_reg_dev_get(ggml_backend_metal_reg(), 0);
      ggml_metal_device_t ctx_dev = (ggml_metal_device_t)dev->context;
  
-@@ -920,6 +925,13 @@ ggml_backend_reg_t ggml_backend_metal_reg(void) {
+@@ -1099,6 +1104,13 @@ ggml_backend_reg_t ggml_backend_metal_reg(void) {
  
          static std::vector<ggml_backend_device_ptr> devs;
  

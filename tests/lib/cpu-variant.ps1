@@ -287,7 +287,7 @@ function Test-VulkanPlatformHasGuard {
 }
 
 # Both halves must be there: ggml-vulkan itself, and the loader shim that
-# resolves its three undefined loader symbols. A build that kept the backend
+# resolves its four undefined loader symbols. A build that kept the backend
 # and lost the shim could not open a loader on any machine.
 function Test-VulkanBackendPresent {
     param([string]$Bin)

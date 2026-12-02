@@ -29,7 +29,18 @@ echo "includedir=\${prefix}/include" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 echo "" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 echo "Name: Vulkan" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 echo "Description: Vulkan Headers" >>${PREFIX}/lib/pkgconfig/vulkan.pc
-echo "Version: 1.4.307" >>${PREFIX}/lib/pkgconfig/vulkan.pc
+# The version the installed headers declare, not a number typed here: this
+# line said 1.4.307 while the headers were 1.4.353. All three parts are read
+# from vulkan_core.h: major and minor from VK_HEADER_VERSION_COMPLETE, the
+# patch number from VK_HEADER_VERSION.
+vk_core_h=${PREFIX}/include/vulkan/vulkan_core.h
+vk_header_patch=$(sed -n 's/^#define VK_HEADER_VERSION \([0-9][0-9]*\)$/\1/p' ${vk_core_h})
+vk_header_majmin=$(sed -n 's/^#define VK_HEADER_VERSION_COMPLETE VK_MAKE_API_VERSION(0, \([0-9][0-9]*\), \([0-9][0-9]*\), VK_HEADER_VERSION)$/\1.\2/p' ${vk_core_h})
+if [ -z "${vk_header_patch}" ] || [ -z "${vk_header_majmin}" ]; then
+    log "Error: cannot read the Vulkan header version from ${vk_core_h} (major.minor '${vk_header_majmin}', patch '${vk_header_patch}')"
+    exit 1
+fi
+echo "Version: ${vk_header_majmin}.${vk_header_patch}" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 echo "" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 echo "Libs: -L\${libdir} -lvulkan" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 echo "Cflags: -I\${includedir}" >>${PREFIX}/lib/pkgconfig/vulkan.pc

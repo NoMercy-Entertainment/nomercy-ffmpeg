@@ -73,6 +73,14 @@ add_cflag() {
     fi
     FFMPEG_CFLAGS+="$cflag"
     echo "${FFMPEG_CFLAGS}" >>/build/cflags.txt
+    # One line, always. Every caller is its own process, so each call adds a
+    # line, and the dockerfiles paste this file into CFLAGS with $(cat ...),
+    # newline and all: a second line left a broken line in ffmpeg's
+    # ffbuild/config.mak, and every flag configure added after it was lost
+    # (drm.h not found in kmsgrab.c was how that showed).
+    local joined
+    joined=$(grep -v '^$' /build/cflags.txt | paste -sd ' ')
+    printf '%s\n' "${joined}" >/build/cflags.txt
     return 0
 }
 
@@ -84,6 +92,10 @@ add_ldflag() {
     fi
     FFMPEG_LDFLAGS+="$ldflag"
     echo "${FFMPEG_LDFLAGS}" >>/build/ldflags.txt
+    # One line, always, for the same reason as in add_cflag.
+    local joined
+    joined=$(grep -v '^$' /build/ldflags.txt | paste -sd ' ')
+    printf '%s\n' "${joined}" >/build/ldflags.txt
     return 0
 }
 

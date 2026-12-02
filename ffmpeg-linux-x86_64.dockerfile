@@ -18,7 +18,7 @@ ARG BASE_TAG=latest
 # apt still fetches the current jammy point release of glibc, like every
 # apt-get in ffmpeg-base.dockerfile. scripts/includes/glibc235_sysroot_setup.sh
 # wires the sysroot into the build below.
-FROM ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS glibc235-sysroot
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS glibc235-sysroot
 RUN apt-get update >/dev/null 2>&1 \
     && apt-get install -y --no-install-recommends libc6-dev linux-libc-dev libcrypt-dev \
        libxext-dev libxau-dev libxdmcp-dev xtrans-dev xutils-dev >/dev/null 2>&1 \

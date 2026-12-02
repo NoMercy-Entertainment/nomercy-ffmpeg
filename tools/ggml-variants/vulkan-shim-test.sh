@@ -5,7 +5,7 @@ set -eu
 FORMAT="${1:-elf}"
 REPO="${REPO:-/repo}"
 WORK="${WORK:-/tmp/nm-vkshim}"
-WHISPER_VERSION=1.9.1
+WHISPER_VERSION=1.9.6
 
 apt-get update -qq >/dev/null
 PKGS="cmake ninja-build git gcc g++ binutils ca-certificates glslc libvulkan-dev spirv-headers file"
@@ -97,7 +97,7 @@ LIBVULKAN="$(libpath ggml-vulkan)"
 LIBCPU="$(libpath ggml-cpu)"
 LIBBASE="$(libpath ggml-base)"
 
-echo "== undefined vulkan symbols in the built archive (expect exactly 3):"
+echo "== undefined vulkan symbols in the built archive (expect exactly 4):"
 nm --undefined-only "${LIBVULKAN}" 2>/dev/null | grep -oE '\bvk[A-Za-z0-9]+' | sort -u
 
 # ggml_cpu_dispatch.c comes along so the probe's `select` mode exercises the

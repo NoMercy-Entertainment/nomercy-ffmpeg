@@ -437,6 +437,9 @@ cd /build/ffmpeg
 # the quote count is actually unbalanced (it is not always). If this
 # script ever misbehaves in a way that does not make sense given what is
 # printed right before the failure, check for a new apostrophe first.
+# What the build scripts asked for through add_cflag (60-stemsplit.sh maps a
+# ggml function name there), as the platform dockerfiles pass it on.
+export CFLAGS="${CFLAGS:-} $(cat /build/cflags.txt 2>/dev/null || true)"
 PKG_CONFIG_PATH=${PREFIX}/lib/pkgconfig ./configure --disable-everything --disable-autodetect \
     --disable-doc --disable-ffplay --disable-ffprobe --enable-whisper --enable-swresample \
     --enable-filter=stemsplit,whisper,aresample,aformat,anull,ametadata \
@@ -499,7 +502,7 @@ cp ${PREFIX}/lib/pkgconfig/whisper.pc /out/whisper.pc 2>/dev/null || true
 # prefixed entry points with the right cross-nm instead of trusting the log.
 cp ${PREFIX}/lib/libggml-cpu-variants.a /out/libggml-cpu-variants.a 2>/dev/null || true
 # Verification-only: ggml-vulkan as built for THIS target, so a harness can run
-# `nm --undefined-only` on it and see the three loader symbols the shim has to
+# `nm --undefined-only` on it and see the four loader symbols the shim has to
 # satisfy (Task 1 step 4). Absent by design on darwin and freebsd, hence the
 # usual tolerant cp.
 cp ${PREFIX}/lib/libggml-vulkan.a /out/libggml-vulkan.a 2>/dev/null || true

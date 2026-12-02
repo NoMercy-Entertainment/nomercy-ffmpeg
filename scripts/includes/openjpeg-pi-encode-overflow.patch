@@ -1,0 +1,33 @@
+openjpeg 2.5.4: overflow check on the size of the include array in
+opj_pi_initialise_encode(), from upstream master.
+
+  839936aa opj_pi_initialise_encode() (write code path): avoid potential
+           integer overflow leading to insufficient memory allocation
+           (2026-04-05)
+           CVE-2026-6192: on the encoder side, numlayers * step could wrap
+           and the array was allocated too small. No openjpeg release has
+           the fix: 2.5.4 is the newest tag. scripts/35-openjpeg.sh applies
+           this file and checks that the fix is in the tree afterwards.
+
+Drop this file when openjpeg is bumped to a release that has 839936aa.
+
+diff --git a/src/lib/openjp2/pi.c b/src/lib/openjp2/pi.c
+index 15ac33142..4abb87af2 100644
+--- a/src/lib/openjp2/pi.c
++++ b/src/lib/openjp2/pi.c
+@@ -1694,9 +1694,12 @@ opj_pi_iterator_t *opj_pi_initialise_encode(const opj_image_t *p_image,
+     l_current_pi = l_pi;
+ 
+     /* memory allocation for include*/
+-    l_current_pi->include_size = l_tcp->numlayers * l_step_l;
+-    l_current_pi->include = (OPJ_INT16*) opj_calloc(l_current_pi->include_size,
+-                            sizeof(OPJ_INT16));
++    l_current_pi->include = NULL;
++    if (l_step_l <= UINT_MAX / l_tcp->numlayers) {
++        l_current_pi->include_size = l_tcp->numlayers * l_step_l;
++        l_current_pi->include = (OPJ_INT16*) opj_calloc(l_current_pi->include_size,
++                                sizeof(OPJ_INT16));
++    }
+     if (!l_current_pi->include) {
+         opj_free(l_tmp_data);
+         opj_free(l_tmp_ptr);

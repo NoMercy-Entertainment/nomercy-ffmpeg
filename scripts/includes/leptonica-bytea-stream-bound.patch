@@ -1,0 +1,27 @@
+leptonica 1.87.0: bound on the stream size in l_byteaInitFromStream(), from
+upstream master.
+
+  c493a776 Heap buffer ovfl in l_byteaInitFromStream: CWE-787 (2026-11-20)
+           CVE-2026-137063: a stream of more than 1 GB overflowed the heap
+           buffer the bytes were copied into (leptonica 1.79.0 to 1.87.0).
+           No leptonica release has the fix: 1.87.0 is the newest tag.
+           scripts/41-libtesseract.sh applies this file and checks that the
+           fix is in the tree afterwards.
+
+Drop this file when leptonica is bumped to a release that has c493a776.
+
+diff --git a/src/bytearray.c b/src/bytearray.c
+index 383e814d0..c08aa1f98 100644
+--- a/src/bytearray.c
++++ b/src/bytearray.c
+@@ -187,6 +187,10 @@ L_BYTEA  *ba;
+ 
+     if ((data = l_binaryReadStream(fp, &nbytes)) == NULL)
+         return (L_BYTEA *)ERROR_PTR("data not read", __func__, NULL);
++    if (nbytes > MaxArraySize) {
++        LEPT_FREE(data);
++        return (L_BYTEA *)ERROR_PTR("stream too large", __func__, NULL);
++    }
+     if ((ba = l_byteaCreate(nbytes)) == NULL) {
+         LEPT_FREE(data);
+         return (L_BYTEA *)ERROR_PTR("ba not made", __func__, NULL);

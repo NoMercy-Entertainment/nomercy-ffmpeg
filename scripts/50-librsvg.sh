@@ -7,12 +7,13 @@ fi
 
 #region Set library versions
 LIBPCRE2_VERSION="10.49"
-LIBGLIB_VERSION="2.88.4"
+LIBGLIB_VERSION="2.90.2"
+LIBFFI_VERSION="3.8.2"
 LIBPIXMAN_VERSION="0.46.4"
-LIBCAIRO_VERSION="1.18.4"
-LIBPANGO_VERSION="1.57.0"
+LIBCAIRO_VERSION="1.18.6"
+LIBPANGO_VERSION="1.58.2"
 LIBGDKPIXBUF_VERSION="2.44.8"
-LIBRSVG_VERSION="2.61.5"
+LIBRSVG_VERSION="2.63.4"
 #endregion
 
 # pcre2 for every platform this script builds (it used to be Windows only): glib
@@ -91,12 +92,12 @@ if [ ${TARGET_OS} == "windows" ]; then
 	# GNU's servers served the identical file, the mirror image of October.
 	# So the loop tries our copy, then GNU's mirror redirector, then ftp.gnu.org.
 	gettext_ok=0
-	for gettext_url in https://github.com/NoMercy-CI-Mirrors/sources/releases/download/gettext-0.26/gettext-0.26.tar.gz \
-		https://ftpmirror.gnu.org/gettext/gettext-0.26.tar.gz \
-		https://ftp.gnu.org/gnu/gettext/gettext-0.26.tar.gz; do
-		rm -f gettext-0.26.tar.gz
-		if wget -q -T 60 -t 2 -O gettext-0.26.tar.gz "${gettext_url}" \
-			&& echo "39acf4b0371e9b110b60005562aace5b3631fed9b1bb9ecccfc7f56e58bb1d7f  gettext-0.26.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
+	for gettext_url in https://github.com/NoMercy-CI-Mirrors/sources/releases/download/gettext-1.0/gettext-1.0.tar.gz \
+		https://ftpmirror.gnu.org/gettext/gettext-1.0.tar.gz \
+		https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz; do
+		rm -f gettext-1.0.tar.gz
+		if wget -q -T 60 -t 2 -O gettext-1.0.tar.gz "${gettext_url}" \
+			&& echo "85d99b79c981a404874c02e0342176cf75c7698e2b51fe41031cf6526d974f1a  gettext-1.0.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
 			log "gettext: fetched and verified from ${gettext_url}"
 			gettext_ok=1
 			break
@@ -104,10 +105,10 @@ if [ ${TARGET_OS} == "windows" ]; then
 		log "gettext: ${gettext_url} failed, or did not match the pinned SHA-256"
 	done
 	if [ "${gettext_ok}" -ne 1 ]; then
-		log "gettext: no source served the pinned gettext-0.26.tar.gz"
+		log "gettext: no source served the pinned gettext-1.0.tar.gz"
 		exit 1
 	fi
-	tar -xzf gettext-0.26.tar.gz && rm gettext-0.26.tar.gz && mv gettext-0.26 gettext
+	tar -xzf gettext-1.0.tar.gz && rm gettext-1.0.tar.gz && mv gettext-1.0 gettext
 	cd gettext
 
 	./autogen.sh --prefix=${PREFIX} \
@@ -147,10 +148,22 @@ if [ ${TARGET_OS} == "windows" ]; then
 	# not built anywhere else in the Windows pipeline, so provide it here, before
 	# cairo, so the subproject both compiles and links it.
 	cd /build
-	wget -O expat.tar.gz https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.gz || exit 1
-	echo "5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c  expat.tar.gz" | sha256sum -c - || exit 1
-	tar -xzf expat.tar.gz && rm expat.tar.gz && mv expat-2.10.0 expat
+	wget -O expat.tar.gz https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz || exit 1
+	echo "b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f  expat.tar.gz" | sha256sum -c - || exit 1
+	tar -xzf expat.tar.gz && rm expat.tar.gz && mv expat-2.11.0 expat
 	cd expat
+	# CVE-2026-137992: the fix is on expat's master and in no release (2.11.0
+	# is the newest). The patch is in the paths of upstream's repository, one
+	# level above this tarball, hence -p2. It must apply, and the fix must be
+	# in the tree afterwards.
+	patch -p2 --fuzz=0 --forward </scripts/includes/expat-attlist-duplicate-detection.patch \
+		|| { log "Error: expat-attlist-duplicate-detection.patch does not apply to expat 2.11.0"; exit 1; }
+	# The fix takes the duplicate check out of an "if (value || isId)": the
+	# guard must be gone and the check must stand at the function's own depth.
+	if [[ $(grep -c 'if (value || isId) {' lib/xmlparse.c) -ne 0 || $(grep -c '^  NAMED \*const nameFound$' lib/xmlparse.c) -ne 1 ]]; then
+		log "Error: the duplicate check (CVE-2026-137992) is not in expat lib/xmlparse.c after applying the patch"
+		exit 1
+	fi
 
 	./configure --prefix=${PREFIX} \
 		--host=${CROSS_PREFIX%-} \
@@ -225,6 +238,48 @@ sed -i 's/-lgcc//g' ${PREFIX}/lib/pkgconfig/pixman-1.pc
 rm -rf /build/pixman
 #endregion
 
+#region libffi (glib's closures and callbacks)
+# From its release tarball into the prefix, and not from glib's own wrap: that
+# wrap is libffi 3.5.2 (the meson wrap database stops at 3.8.0), and 3.8.1 and
+# 3.8.2 fix argument passing on x86-64 and aarch64 among others (the 3.8.2
+# notes list GHSA advisories for both). glib finds this one through
+# pkg-config; the check after glib's configure makes sure it did.
+cd /build
+rm -rf libffi
+wget -O libffi.tar.gz https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz || exit 1
+echo "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92  libffi.tar.gz" | sha256sum -c - || exit 1
+tar -xzf libffi.tar.gz && rm libffi.tar.gz && mv libffi-${LIBFFI_VERSION} libffi
+cd libffi
+
+./configure --prefix=${PREFIX} \
+	--host=${CROSS_PREFIX%-} \
+	--enable-static \
+	--disable-shared \
+	--disable-docs \
+	--disable-multi-os-directory 2>&1 | log
+
+if [ ${PIPESTATUS[0]} -ne 0 ]; then
+	log "libffi configure failed"
+	exit 1
+fi
+
+make -j$(nproc) 2>&1 | log -a
+
+if [ ${PIPESTATUS[0]} -ne 0 ]; then
+	log "libffi build failed"
+	exit 1
+fi
+
+make install >/dev/null 2>&1
+
+if [ ! -f "${PREFIX}/lib/pkgconfig/libffi.pc" ] || [ ! -f "${PREFIX}/lib/libffi.a" ]; then
+	log "libffi install failed (no libffi.pc or libffi.a under ${PREFIX}/lib)"
+	exit 1
+fi
+
+rm -rf /build/libffi
+#endregion
+
 #region glib (required by most GTK/GNOME libraries)
 cd /build
 
@@ -258,6 +313,19 @@ if [[ ${TARGET_OS} == "windows" ]] \
 		exit 1
 	fi
 	log "glib ${LIBGLIB_VERSION}: this toolchain has no WinRT headers, glib's own definitions restored"
+fi
+
+# CVE-2026-140063 (GDBus): the fix is on glib's main branch and in no stable
+# release. The patch must apply, and the fix must be in the tree afterwards.
+# A tree that already has it is left alone.
+if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusprivate.c) -ne 1 ]] \
+	&& ! git apply /scripts/includes/glib-gdbus-read-buffer.patch; then
+	log "glib ${LIBGLIB_VERSION}: glib-gdbus-read-buffer.patch does not apply"
+	exit 1
+fi
+if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusprivate.c) -ne 1 ]]; then
+	log "glib ${LIBGLIB_VERSION}: the GDBus read-buffer fix (CVE-2026-140063) is not in gio/gdbusprivate.c after applying the patch"
+	exit 1
 fi
 
 rm -rf build
@@ -318,7 +386,7 @@ meson setup build --prefix=${PREFIX} \
 	-Dlibmount=disabled \
 	-Dselinux=disabled \
 	-Dnls=enabled \
-	--force-fallback-for=proxy-libintl,libffi \
+	--force-fallback-for=proxy-libintl \
 	--cross-file="/build/glib/cross_file.txt" 2>&1 | log
 
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
@@ -331,7 +399,7 @@ fi
 # which built glib's own wraps instead: zlib 1.3.1 and pcre2 10.44 shipped in
 # the Windows and Linux x64 binaries whatever the pins said. A wrap meson falls
 # back to leaves its directory under subprojects/; there must be none.
-for wrapped in zlib pcre2; do
+for wrapped in zlib pcre2 libffi; do
 	if ls -d ./subprojects/${wrapped}-* >/dev/null 2>&1; then
 		log "glib took its own ${wrapped} wrap ($(ls -d ./subprojects/${wrapped}-* | tr '\n' ' ')) instead of the prefix's"
 		exit 1
@@ -608,8 +676,8 @@ fi
 
 cd /build/librsvg
 
-# One crate in librsvg 2.61.5's Cargo.lock that ends up in the static library
-# has an advisory with a fixed release: url 2.5.7 (RUSTSEC-2026-0592, fixed
+# One crate in librsvg 2.63.4's Cargo.lock that ends up in the static library
+# has an advisory with a fixed release: url 2.5.8 (RUSTSEC-2026-0592, fixed
 # in 2.5.9). It is semver-compatible, so move only that crate in the lock
 # file (form_urlencoded follows it, 1.2.2 to 1.2.3) and check that it took.
 # FFmpeg does not reach the affected Url::origin(): it is on the
@@ -667,6 +735,10 @@ OLD_RUSTFLAGS="${RUSTFLAGS}"
 	echo "rust_target = '${LIBRSVG_RUST_TARGET}'"
 } >>/build/librsvg/cross_file.txt
 
+# -Drsvg-convert=disabled: the rsvg-convert program is not shipped, only the
+# library is. With librsvg 2.63.4 on glib 2.90 its link fails on Windows (the
+# static glib objects end up after advapi32 and shell32 on cargo's link line).
+# FFmpeg's own link takes those libraries from the pkg-config files.
 meson setup build --prefix=${PREFIX} \
 	--buildtype=release \
 	--default-library=static \
@@ -676,6 +748,7 @@ meson setup build --prefix=${PREFIX} \
 	-Dpixbuf=enabled \
 	-Ddocs=disabled \
 	-Dvala=disabled \
+	-Drsvg-convert=disabled \
 	${LIBRSVG_EXTRA_FLAGS} \
 	-Dtests=false 2>&1 | log
 

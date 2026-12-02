@@ -632,6 +632,15 @@ PY
 # it, and a segment that starts in the padding is left out (this build drops
 # it). Everything else is kept byte for byte. Both builds must have cut the
 # same windows, or there is nothing to compare.
+#
+# "The end of its window" is the end whisper.cpp itself gives since v1.9.6:
+# it clamps a segment's end to the audio it was handed, counted in its own
+# 10 ms steps (t1 = min(..., 100 * n_samples / 16000) in whisper_full). A
+# window of 47104 samples is 2944 ms, and the end is 2940 ms, 4 ms before
+# the filter's own bound at the window's last sample. So an end the reference
+# wrote as 3000 is 2940 here, and each window carries both ends: the one in
+# milliseconds decides whether a segment starts in the padding, the one in
+# 10 ms steps is what an end is bounded to.
 _whisper_bound_reference() {
 	python3 - "$@" <<'PY'
 import re, sys
@@ -640,7 +649,9 @@ src, fmt, new_err, ref_err, dst = sys.argv[1:6]
 
 def windows(path):
     text = open(path, encoding="utf-8", errors="replace").read()
-    return [(int(m.group(1)), int(m.group(1)) + int(m.group(2)) * 1000 // 16000)
+    return [(int(m.group(1)),
+             int(m.group(1)) + int(m.group(2)) * 1000 // 16000,
+             int(m.group(1)) + int(m.group(2)) * 100 // 16000 * 10)
             for m in re.finditer(r"run transcription at (\d+) ms, (\d+)/\d+ samples", text)]
 
 win = windows(new_err)
@@ -654,7 +665,7 @@ def bound(start, end):
     w = [x for x in win if x[0] <= start]
     if not w or start >= w[-1][1]:
         return None
-    return min(end, w[-1][1])
+    return min(end, w[-1][2])
 
 with open(src, "rb") as f:
     data = f.read().decode("utf-8", "surrogateescape")

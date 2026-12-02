@@ -46,6 +46,223 @@
     (QEMU), not on ARM hardware.** x265 does not finish under emulation,
     with the v1.0.50 build either, so the full suite first runs on ARM
     hardware for the release candidate. Not run on an ARM GPU.
+- **Security**, from the rechecks of 2026-11-28 and 2026-12-02 (every NVD
+  record published or modified since 2026-11-21, every bundled version
+  against the Debian tracker's fixed versions, the Rust and npm lock files
+  against OSV):
+  - **OpenSSL 4.0.3 -> 4.0.4** (released 2026-12-01), which fixes 15 CVEs:
+    CVE-2026-88822, -88823, -95691, -95692, -107496 (advisory of
+    2026-11-10), -35190, -107493, -124709 (11-17), -107494, -121482,
+    -84785, -84786 (11-24), -120665, -120667, -123780 (12-01) and -120666
+    (AES-SIV). One of them reaches FFmpeg as shipped: CVE-2026-123780, a
+    TLS or DTLS **server** that keeps every ClientHello of a connection
+    without limit. FFmpeg is that server with `-listen` on `tls`/`https`
+    and in the WHIP muxer. On top of the tag the build applies the one
+    memory fix OpenSSL's 4.0 branch has gained since: a read past the input
+    in the ARMv8 AES-CBC-HMAC-SHA512 code
+    (`scripts/includes/openssl-aes-sha512-armv8-epilog.patch`, `b8dc0be`).
+    Two records of 2026-11-18 that no advisory names (CVE-2026-121481,
+    CVE-2026-95690) are not fixed in 4.0.4 and stay in
+    `docs/security/known-unfixed.md`.
+  - **expat 2.10.0 -> 2.11.0** (Windows x64 only), which fixes
+    CVE-2026-124317, -128241 and -134703; and CVE-2026-137992 is fixed with
+    the commit of expat's master (`ae1ada35`), which is in no release.
+  - **glib 2.90.2: CVE-2026-140063** (GDBus) is fixed with the commit of
+    glib's main branch (`9e91282`), which is in no stable release. Nothing
+    in this build opens a D-Bus connection; the fix is taken because it
+    exists.
+  - **FFmpeg 9.1: three fixes of the `release/9.1` branch** that came after
+    the 9.1 tag (they will be 9.1.1): the CAF demuxer rejects out-of-range
+    priming and remainder frame counts, an HTTP response without a length
+    that ends cleanly is the end of the file and not an I/O error, and the
+    libx265 encoder reports its frame reordering (`has_b_frames`). None has
+    a CVE id.
+  - **openjpeg 2.5.4: CVE-2026-6192** and **leptonica 1.87.0:
+    CVE-2026-137063** are fixed with the commit of each project's master
+    (`839936aa`, `c493a776`); neither project has a release with the fix.
+    The build stops when a patch does not apply or the fix is not in the
+    tree afterwards.
+  - **whisper.cpp 1.9.1 -> 1.9.6** (see below) carries every memory-safety
+    fix of 1.9.2 to 1.9.6 in whisper.cpp and in ggml, the library `whisper`,
+    `stemsplit` and `lyricsalign` run on. Among them CVE-2026-17512 (a read
+    past the end of very short audio), which the fixes this repository
+    applied to 1.9.1 already covered, and fixes that could not be applied
+    to 1.9.1: an out-of-bounds write in `ggml_acc` (CVE-2026-138094), a
+    signed overflow in the bounds check of `ggml_roll` (CVE-2026-138092), a
+    call through a null pointer on a Vulkan 1.0 loader, 32-bit arithmetic
+    on output offsets in two Metal matrix-multiply kernels. The two patch
+    files for 1.9.1 are
+    gone; the build looks for nine of the fixes in the 1.9.6 source and
+    stops when one is missing.
+  - **libjpeg-turbo 3.1.0 -> 3.2.1** and **glib 2.88.4 -> 2.90.2** are past
+    CVE-2026-75466 and CVE-2026-102038 (the latter is Windows only).
+  - Mako 1.3.10 -> 1.4.2 in `tools/gpu-container` (three path-traversal
+    advisories). That container is a development tool and is not shipped.
+  - The npm client's lock file (`clients/npm`, #143): cross-spawn 7.0.6 ->
+    7.1.2 (command injection on Windows when spawning batch files), the Vue
+    compiler packages 3.5.39 -> 3.5.46 and minimatch 11.0.5 -> 11.0.10
+    (three advisories). All are development dependencies of the client
+    (lint and test tools); the published package has no dependencies.
+    `npm audit` reports none left.
+  - Every library that moved to a newer version in this release (the list
+    below) was checked again at its new version on 2026-11-28, and the days
+    since on 2026-12-02: NVD, the
+    Debian tracker, and the Rust lock files of librsvg 2.63.4 and rav1e
+    0.8.1 against OSV. No new record reaches the binaries.
+  - New in `docs/security/known-unfixed.md`, with no fix anywhere: eight
+    libxml2 records and two libvorbis records of 2026-11-25 (none in code
+    FFmpeg calls), two expat records of 2026-12-02 (CVE-2026-141595,
+    -141596), CVE-2026-137076 in FFmpeg, four older records of expat and
+    openjpeg that were missing from the list, and two whisper.cpp records
+    (CVE-2026-17513, CVE-2026-10298: the program stops on a crafted model
+    file; upstream closed both as not planned). Of the 51 FFmpeg records
+    published from 2026-11-24 to 2026-11-27, 49 are fixed in 9.1 and one is
+    in filters this build does not have; none of the 72 FFmpeg records
+    published or changed since has 9.1 in its range. The libbluray, glib
+    and cairo rows stay: the newest releases (1.5.2, 2.90.2, 1.18.6) do not
+    fix them.
+- **whisper.cpp 1.9.1 -> 1.9.6** (ggml 0.15.1 -> 1.0.0), for `whisper`,
+  `stemsplit` and `lyricsalign`.
+  - **One visible change in the `whisper` filter:** a segment that ends at
+    the end of the audio whisper was handed can end up to 9 ms earlier.
+    whisper.cpp 1.9.6 clamps a segment's end to the audio it was given, in
+    its own 10 ms steps. On the JFK clip with the default 3 s queue the
+    three segments at a window's edge end at 2940, 5884 and 8828 ms; with
+    1.9.1 they ended at 2944, 5888 and 8832 ms. Text, start times and the
+    detected language are identical. The test that compares
+    the default output with a reference build knows the clamp
+    (`tests/lib/whisper.sh`, `tests/lib/whisper.ps1`).
+  - What this repository adds on top of whisper.cpp is all carried over:
+    the CPU variants picked at run time (`x64`, `sse42`, `ivybridge`,
+    `haswell`; the ARM variants), Vulkan linked statically behind the
+    loader shim with the crash guard, and Metal with the guard for Intel
+    Macs (`scripts/includes/ggml-metal-intel-guard.patch`, redone for the
+    1.9.6 source).
+  - ggml's Vulkan backend needs a fourth symbol from the Vulkan loader
+    (`vkGetDeviceProcAddr`); the shim provides it
+    (`scripts/includes/vk_loader_shim.c`). The build now reads the list of
+    loader symbols from the built library and stops when the shim lacks
+    one. Before, a missing one surfaced much later as "whisper >= 1.7.5 not
+    found".
+  - ggml 1.0 renamed `ggml_mul_mat_set_prec` to `ggml_prec_set_acc`.
+    stemsplit 2.0.1 calls the old name, so the build maps the old name onto
+    the new one for the FFmpeg build (`scripts/60-stemsplit.sh`);
+    `af_stemsplit.c` is the only source that uses it, and the mapping is not
+    added once stemsplit uses the new name.
+  - Build fix found on the way: two components that each added a compiler
+    flag left `/build/cflags.txt` with two lines, and the line break ended
+    up inside FFmpeg's `config.mak` (seen as `kmsgrab.c: drm.h not found`).
+    `add_cflag` and `add_ldflag` now keep the file on one line.
+- **Every bundled library that had a newer release is on it**, as far as the
+  oldest supported systems allow (the exceptions are listed after this).
+  - Video and image: dav1d 1.5.3 -> 1.5.5, SVT-AV1 4.1.0 -> 4.3.0, x265 4.1
+    -> 4.2, libvmaf 3.1.0 -> 3.2.1, libjpeg-turbo 3.1.0 -> 3.2.1, libplacebo
+    7.360.1 -> 7.387.0, shaderc 2026.2 -> 2026.4, SPIRV-Cross to `f11ba9f`,
+    Vulkan headers 1.4.353 -> 1.4.369, libvpl 2.16.0 -> 2.17.0,
+    nv-codec-headers 13.0.19.0 -> 13.0.19.1, AviSynth+ headers 3.7.5 ->
+    3.7.6, frei0r header 3.2.1 -> 3.7.1, tesseract 5.5.4 -> 5.5.5.
+  - Audio: LAME 3.100 -> 4.0, fdk-aac 2.0.3 -> 3.0.0, Chromaprint 1.6.0 ->
+    1.6.2.
+  - Discs: libbluray 1.4.1 -> 1.5.2 (the two BD-J files in the archive are
+    now named `libbluray-j2se-1.5.2.jar` and
+    `libbluray-awt-j2se-1.5.2.jar`; 1.5.2 also stops reading a clip once it
+    is past the end of its play item, so `bluray:` output can be shorter
+    for a clip that is longer than its play item), libdvdread 6.1.3 ->
+    7.1.1 and libdvdcss 1.4.3 -> 1.6.0 (both now built with Meson; their
+    autotools builds are gone upstream), libcdio 2.3.0 -> 2.4.0, libgcrypt
+    1.12.2 -> 1.12.4, libgpg-error 1.61 -> 1.62.
+  - Text and SVG: fribidi 1.0.16 -> 1.0.18, fontconfig 2.18.1 -> 2.18.4,
+    HarfBuzz 15.1.0 -> 15.2.0, glib 2.88.4 -> 2.90.2, cairo 1.18.4 ->
+    1.18.6 (from 1.18.2 on macOS), pango 1.57.0 -> 1.58.2 (from 1.54.0 on
+    macOS), librsvg 2.61.5 -> 2.63.4, libffi 3.8.2 (from 3.4.6 on macOS and
+    from the 3.5.2 that glib's build fetched on the other platforms; now a
+    pinned tarball everywhere), pixman 0.44.2 -> 0.46.4 (macOS), gettext 0.26 -> 1.0,
+    libiconv 1.19 -> 1.19.1.
+  - Linux desktop (ffplay, screen capture): xorgproto 2025.1 -> 2026.1,
+    xtrans 1.5.2 -> 1.6.0, libXxf86vm 1.1.7, libXScrnSaver 1.2.5, libXrandr
+    1.5.5, libXinerama 1.1.6, PulseAudio client 16 -> 17.0.
+  - Rust: crossbeam-epoch 0.9.21 and anyhow 1.0.105 in rav1e.
+  - Build images and toolchains: CUDA image 12.9.1 -> 12.9.2, the Ubuntu
+    22.04 image the Linux glibc 2.35 sysroot comes from (new digest),
+    llvm-mingw 20260728 -> 20261117 (Windows ARM64).
+  - Build scripts that changed with their library:
+    - fribidi and libcdio build only the library; their programs and
+      manuals need tools the build image does not have.
+    - frei0r installs its header without running the project's CMake; 3.x
+      wants OpenGL for a plugin this build does not make.
+    - libbluray 1.5 renamed its internal AACS functions and its logging
+      function. `scripts/17-libbluray.sh` brings this build's AACS glue to
+      the new names and gives libbluray's `debug_mask` variable a name of
+      its own; without that the macOS linker stops on a symbol libaacs
+      defines too.
+    - fontconfig 2.18.4 has its own code paths for Windows (`_vsnprintf_l`)
+      and macOS (`<xlocale.h>`), which only its Meson build switches on.
+      `scripts/09-fontconfig.sh` switches them on for the autotools build
+      used here, after checking that the toolchain has them, and no longer
+      patches the source.
+    - librsvg is built without its `rsvg-convert` program, which is not
+      shipped and no longer links on Windows against glib 2.90.
+    - SVT-AV1 4.3.0 on Windows ARM64: the new optional ARM CRC32 kernel is
+      off, like the other optional kernel sets there (the C version runs).
+    - whisper.cpp 1.9.6 embeds the Metal shader source as 36 parts instead
+      of one. The build check that measures the embedded bytes now measures
+      each part against the kernel file it comes from.
+- **Not updated, each for a reason that would break an existing system:**
+  - CUDA 13: it drops the GTX 10 series (Pascal) and needs driver 580 or
+    newer. The build stays on CUDA 12.9.
+  - nv-codec-headers 13.1: needs driver 610. 13.0.19.1 keeps the floor at
+    driver 570.
+  - FreeBSD sysroot 14.5 / 15.1: binaries would import symbols FreeBSD 14.3
+    does not have. The sysroot stays 14.3.
+  - macOS SDK 26.1: tried and taken back. With it, libraries switch on code
+    for macOS 26 behind an availability check (FreeType's new font driver
+    was the first), and this cross build answers every such check with
+    "available" (`scripts/includes/darwin/00-platformversion.sh`), so that
+    code would run on older macOS too. The SDK stays 15.1, with macOS 10.13
+    (Intel) and 11.0 (Apple Silicon) as the oldest systems.
+  - OpenSSL 4.1: it no longer falls back to a certificate's Common Name, so
+    HTTPS servers with a CN-only certificate would stop verifying. The 4.0
+    branch has the same security fixes.
+  - AMF headers 1.5.3: they name a newer AMD driver, and FFmpeg 9.1 uses
+    nothing they add.
+  - libaacs 0.12.0: the key handling this build replaces changed upstream
+    and has to be redone for it first; 0.11.1 has the one known fix applied.
+- lyricsalign 1.3.0, silence (#142): a phone cannot stand where nobody sings.
+  A forced alignment has to put every phone somewhere, and nothing told it
+  that a frame in which the vocal stem is digital silence cannot hold one. On
+  a song with an instrumental break of 27 s a sentence that is sung four
+  times was placed 23.8 s early, inside the break, where the stem was at
+  -90 dBFS; the agreement check did not catch it, because the check signal
+  has the band playing there and its alignment made the same mistake. Now a
+  20 ms frame in which the **vocal stem** is below a floor can only be
+  blank, in both alignments (the check signal is judged by the level of the
+  vocals too, which is the point).
+  - New option `silence_floor` (float, dBFS, -200 to 0, default `-70`).
+    `silence_floor=-200` turns the rule off and places every phone as
+    v1.0.50 did.
+  - The header line of the JSON Lines has a new field next to `written`:
+    `"silent_frames": N`, the number of frames of the vocals the rule made
+    blank. A caller that reads the header by key is not affected; one that
+    compares the header as text sees the new field.
+  - Measured by the method the filter was ported from, on RoFormer stems
+    (the numbers are in the issue): on JamendoLyrics (79 songs, hand-timed)
+    lines within 0.2 s go from 3068 to 3120 and lines over 1 s from 21 to
+    16; of the 3123 lines kept either way three move, the three repeats
+    named above, to within 0.2 s. On the twelve hand-verified tracks 594
+    goes to 596 and nothing moves. At -70 and -60 dB only silence is under
+    the floor; from -50 dB up quiet singing is, and lines that were right
+    start to move. With Spleeter stems -70 dB changes one line, for the
+    better.
+  - Tested here: a unit test on the placement (emissions over sound,
+    silence, sound, with the first phone likeliest in the silence: without
+    the rule it is placed there, with it where somebody sings, and no phone
+    and no star stands on a frame under the floor), and with the real model
+    the JFK clip, 12 s of digital silence and the clip again, with the
+    sentence twice and a tone as backing: both sentences are on the speech,
+    23 s apart, no word is in the gap, and `silent_frames` is the gap's 600
+    frames plus the clip's own three, twice. The JFK line itself is written
+    the same with the rule and without. The benchmark numbers are for the
+    lyrics-creator project to measure on the release.
 - lyricsalign 1.2.0, long walk-backs (#141): after a pause of 1 s, and on the
   first line, a line's start walks back from its first phone through the
   vocal's level, by at most 0.8 s. A walk of more than 0.3 s has not found an

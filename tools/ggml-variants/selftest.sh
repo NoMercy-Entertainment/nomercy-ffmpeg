@@ -5,7 +5,7 @@ set -eu
 FORMAT="${1:-elf}"
 REPO="${REPO:-/repo}"
 WORK="${WORK:-/tmp/nm-selftest}"
-WHISPER_VERSION=1.9.1
+WHISPER_VERSION=1.9.6
 
 apt-get update -qq >/dev/null
 PKGS="cmake ninja-build git gcc g++ binutils ca-certificates"

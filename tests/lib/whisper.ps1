@@ -557,7 +557,10 @@ function Get-WhisperWindows {
     $wins = New-Object System.Collections.Generic.List[object]
     foreach ($m in [regex]::Matches($text, 'run transcription at (\d+) ms, (\d+)/\d+ samples')) {
         $s = [int64]$m.Groups[1].Value
-        $wins.Add(@{ Start = $s; End = $s + [int64][math]::Floor([int64]$m.Groups[2].Value * 1000 / 16000) })
+        # Clamp: the end whisper.cpp gives a segment since v1.9.6, the window's
+        # audio counted in its own 10 ms steps (see whisper.sh, _whisper_bound_reference).
+        $n = [int64]$m.Groups[2].Value
+        $wins.Add(@{ Start = $s; End = $s + [int64][math]::Floor($n * 1000 / 16000); Clamp = $s + [int64][math]::Floor($n * 100 / 16000) * 10 })
     }
     return ,$wins
 }
@@ -615,7 +618,7 @@ function Get-WhisperBoundedReference {
         param([int64]$start, [int64]$end)
         $w = @($wins | Where-Object { $_.Start -le $start })
         if ($w.Count -eq 0 -or $start -ge $w[-1].End) { return $null }
-        return [int64][math]::Min($end, $w[-1].End)
+        return [int64][math]::Min($end, $w[-1].Clamp)
     }
     $data = [System.IO.File]::ReadAllText($Src)
     $changed = 0

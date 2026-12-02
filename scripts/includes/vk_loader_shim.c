@@ -1,7 +1,7 @@
 /*
  * A stand-in for the Vulkan loader's few link-time symbols.
  *
- * Why this file exists: ggml's Vulkan backend links against three loader
+ * Why this file exists: ggml's Vulkan backend links against four loader
  * symbols, and linking the real loader would make our fully static binaries
  * depend on a shared library that most machines do not have. FFmpeg's own
  * Vulkan code already solves this by opening the loader at runtime; this does
@@ -9,9 +9,11 @@
  * it is the reverse - a loaded module calling back into the executable - that
  * does not, which is why ggml's own backend modules are not an option here.
  *
- * The three symbols are not a guess: they are what `nm --undefined-only` reports
- * on the built libggml-vulkan.a. Everything else ggml needs it fetches itself
- * through vkGetInstanceProcAddr.
+ * The four symbols are not a guess: they are what `nm --undefined-only` reports
+ * on the built libggml-vulkan.a (three with whisper.cpp v1.9.1; v1.9.6 added
+ * vkGetDeviceProcAddr), and scripts/48-whisper.sh stops the build when that
+ * list holds a name this file does not define. Everything else ggml needs it
+ * fetches itself through vkGetInstanceProcAddr.
  *
  * The one subtlety worth knowing: when no loader is present we must NOT return
  * NULL from vkGetInstanceProcAddr. vulkan.hpp's dispatcher stores whatever it
@@ -31,7 +33,7 @@
  * function pointer that a moment later would have been valid - on a machine
  * that does have a GPU, that silently downgrades it to "no GPU" instead of
  * segfaulting or corrupting memory, which is a quieter failure and arguably
- * worse. The three real function pointers are resolved together inside the
+ * worse. The four real function pointers are resolved together inside the
  * one-time init, then read without further synchronisation: pthread_once and
  * InitOnceExecuteOnce both guarantee the init callback happens-before every
  * call that observes it completed, so the statics are safe to read plainly
@@ -45,6 +47,7 @@
 static PFN_vkGetInstanceProcAddr g_real_gipa = 0;
 static PFN_vkCmdCopyBuffer g_real_copy_buffer = 0;
 static PFN_vkGetPhysicalDeviceFeatures2 g_real_get_features2 = 0;
+static PFN_vkGetDeviceProcAddr g_real_gdpa = 0;
 
 /* Set before the first Vulkan call, the loader is never opened and every entry
  * point below answers as it does on a machine without one: no instance, no
@@ -72,6 +75,7 @@ static void vk_resolve_real_symbols(HMODULE lib)
     g_real_gipa = (PFN_vkGetInstanceProcAddr) GetProcAddress(lib, "vkGetInstanceProcAddr");
     g_real_copy_buffer = (PFN_vkCmdCopyBuffer) GetProcAddress(lib, "vkCmdCopyBuffer");
     g_real_get_features2 = (PFN_vkGetPhysicalDeviceFeatures2) GetProcAddress(lib, "vkGetPhysicalDeviceFeatures2");
+    g_real_gdpa = (PFN_vkGetDeviceProcAddr) GetProcAddress(lib, "vkGetDeviceProcAddr");
 }
 
 static BOOL CALLBACK vk_init_once_cb(PINIT_ONCE init_once, PVOID param, PVOID *context)
@@ -100,6 +104,7 @@ static void vk_resolve_real_symbols(void *lib)
     g_real_gipa = (PFN_vkGetInstanceProcAddr) dlsym(lib, "vkGetInstanceProcAddr");
     g_real_copy_buffer = (PFN_vkCmdCopyBuffer) dlsym(lib, "vkCmdCopyBuffer");
     g_real_get_features2 = (PFN_vkGetPhysicalDeviceFeatures2) dlsym(lib, "vkGetPhysicalDeviceFeatures2");
+    g_real_gdpa = (PFN_vkGetDeviceProcAddr) dlsym(lib, "vkGetDeviceProcAddr");
 }
 
 static void vk_init_once(void)
@@ -203,4 +208,17 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice physica
     ensure_loaded();
     if (g_real_get_features2)
         g_real_get_features2(physicalDevice, pFeatures);
+}
+
+/* Only reachable once a real device exists, so the loader was found. Unlike
+ * vkGetInstanceProcAddr above, NULL is a safe answer here: it is what the
+ * loader itself returns for a name the device does not have, and ggml tests
+ * the pointer before it calls through it (vkGetDeviceFaultInfoEXT, the one
+ * name it asks for). */
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *pName)
+{
+    ensure_loaded();
+    if (g_real_gdpa)
+        return g_real_gdpa(device, pName);
+    return NULL;
 }

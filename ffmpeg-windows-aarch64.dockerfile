@@ -70,12 +70,12 @@ ENV PREFIX=/ffmpeg_build/windows
 # installed fine. Aliasing libstdc++.a to libc++.a below makes those flags
 # resolve to this toolchain's real C++ runtime, which is what they mean, and
 # keeps every shared script untouched.
-ARG LLVM_MINGW_VERSION=20260728
+ARG LLVM_MINGW_VERSION=20261117
 # SHA-256 of the ucrt-ubuntu-22.04-x86_64 tarball for that release, as GitHub
 # reports it for the asset. This is the compiler that builds every
 # windows-aarch64 binary, and it was unpacked unverified. Tied to the version:
 # bump both together, or the check below stops the build.
-ARG LLVM_MINGW_SHA256=bdc15cb613f2ef309827a90d409806a45eb68e4e607c290fa1b933d74ab87846
+ARG LLVM_MINGW_SHA256=e7a15a49a2ea95e9f3d8a9d0cfabe5052a4b10fb4777cc54de5a8c27b64bb701
 ENV LLVM_MINGW_DIR=/opt/llvm-mingw
 RUN echo "------------------------------------------------------" \
     && echo "🔧 Start downloading llvm-mingw ${LLVM_MINGW_VERSION} (Windows-on-ARM toolchain)" \

@@ -285,6 +285,31 @@ if [[ -f "/scripts/patches/libbluray/aacs_static.c" ]]; then
     cp /scripts/patches/libbluray/aacs_static.c src/libbluray/disc/aacs.c
 
 	MESON_EXTRA_OPTS="-Dlibaacs=enabled -Dlibbdplus=enabled"
+
+    # The four files above were written for libbluray 1.4.1. Two things differ
+    # in 1.5.x, and both are put right here so the same files serve either:
+    #
+    # 1. The version. The replaced meson.build carries its own, and Meson
+    #    writes it into libbluray.pc and bluray-version.h.
+    sed -i "0,/^\( *version: *\)'[0-9.]*',/s//\1'${libbluray_version}',/" meson.build
+    if [[ -z "${libbluray_version}" || $(grep -c "^ *version: *'${libbluray_version}'," meson.build) -ne 1 ]]; then
+        log "Error: libbluray: could not set version ${libbluray_version} in the replaced meson.build"
+        exit 1
+    fi
+    # 2. The names. 1.5.0 renamed the functions disc/aacs.h declares from
+    #    libaacs_* to bdpriv_aacs_* and changed nothing else in disc/aacs.c.
+    #    Every name the header of this version declares must be in the
+    #    replaced aacs.c; one that is there under its old name is renamed.
+    #    With a 1.4.1 header the list is empty and nothing happens.
+    for bd_fn in $(grep -o 'bdpriv_aacs_[a-z_]*' src/libbluray/disc/aacs.h | sort -u); do
+        if ! grep -q "\b${bd_fn}\b" src/libbluray/disc/aacs.c; then
+            sed -i "s/\blibaacs_${bd_fn#bdpriv_aacs_}\b/${bd_fn}/g" src/libbluray/disc/aacs.c
+        fi
+        if ! grep -q "\b${bd_fn}\b" src/libbluray/disc/aacs.c; then
+            log "Error: libbluray ${libbluray_version}: disc/aacs.h declares ${bd_fn}, which the replaced disc/aacs.c does not define"
+            exit 1
+        fi
+    done
 fi
 
 # replace in all files "str_dup" with "bd_str_dup"
@@ -295,6 +320,21 @@ find . -type f -exec sed -i 's/str_print_hex/libbluray_str_print_hex/g' {} \;
 sed -i 's/dec_init/libbluray_dec_init/g' src/libbluray/disc/dec.c
 sed -i 's/dec_init/libbluray_dec_init/g' src/libbluray/disc/dec.h
 sed -i 's/dec_init/libbluray_dec_init/g' src/libbluray/disc/disc.c
+
+# libbluray, libaacs and libbdplus each carry the same logging.c with a global
+# "debug_mask". Up to 1.4.1 libbluray also had the bd_debug() the other two
+# call, so the linker never loaded their copies. 1.5.0 renamed its function to
+# bdpriv_debug(), libaacs' copy is loaded for bd_debug(), and both define
+# debug_mask: GNU ld lets that pass under this build's flags, the macOS linker
+# stops ("duplicate symbol _debug_mask"). libbluray's variable gets a name of
+# its own. The word boundary keeps bd_set_debug_mask(), bd_get_debug_mask()
+# and the debug_mask_enum type as they are.
+find src -type f \( -name '*.c' -o -name '*.h' \) -exec sed -i 's/\bdebug_mask\b/libbluray_debug_mask/g' {} +
+if ! grep -q '^uint32_t  *libbluray_debug_mask' src/util/logging.c \
+    || grep -rq --include='*.c' --include='*.h' '[^_a-zA-Z]debug_mask[^_a-zA-Z]' src; then
+    log "Error: libbluray: renaming the debug_mask variable did not take in src/util/logging.c, or a use of it is left"
+    exit 1
+fi
 
 LIBS="-laacs -lbdplus -lgcrypt -lgpg-error"
 EXTRA_LIBS="-L${PREFIX}/lib -laacs -lbdplus -lgcrypt -lgpg-error"

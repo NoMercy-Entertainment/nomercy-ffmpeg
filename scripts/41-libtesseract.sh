@@ -2,6 +2,14 @@
 
 #region leptonica
 cd /build/leptonica
+# CVE-2026-137063: the fix is on leptonica's master and in no release (1.87.0
+# is the newest tag). The patch must apply, and the fix must be in the tree
+# afterwards.
+git apply /scripts/includes/leptonica-bytea-stream-bound.patch || { log "Error: leptonica-bytea-stream-bound.patch does not apply to leptonica"; exit 1; }
+if [[ $(grep -c 'stream too large' src/bytearray.c) -ne 1 ]]; then
+    log "Error: the stream bound (CVE-2026-137063) is not in leptonica src/bytearray.c after applying the patch"
+    exit 1
+fi
 ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared \
     --disable-programs \
     --without-libopenjpeg \

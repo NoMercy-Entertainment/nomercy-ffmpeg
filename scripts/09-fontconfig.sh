@@ -7,19 +7,20 @@ EXTRA_FONTCONFIG_FLAGS="--enable-iconv"
 if [[ ${TARGET_OS} == "darwin" ]]; then
 	EXTRA_FONTCONFIG_FLAGS="--disable-iconv"
 	export ac_cv_va_copy="C99"
-	python3 - <<'PYEOF'
-p = "src/fcint.h"
-s = open(p, encoding="utf-8").read()
-anchor = "#include <locale.h>\n"
-inject = anchor + "#if defined(__APPLE__) && __has_include(<xlocale.h>)\n#include <xlocale.h>\n#endif\n"
-assert anchor in s, "fcint.h: <locale.h> include not found"
-if "xlocale.h" not in s:
-    open(p, "w", encoding="utf-8").write(s.replace(anchor, inject, 1))
-PYEOF
-	if [ $? -ne 0 ]; then
-		log "fontconfig xlocale patch failed"
+	# macOS declares locale_t in <xlocale.h>. Up to 2.18.1 this script added
+	# that include to src/fcint.h. 2.18.4 has the include itself, under
+	# HAVE_XLOCALE_H, which only its Meson build sets; the autotools build
+	# used here does not look for the header. So it is said by hand, after
+	# checking that the source has that include and the SDK the header.
+	if ! grep -q '^#ifdef HAVE_XLOCALE_H' src/fcint.h; then
+		log "fontconfig: src/fcint.h has no HAVE_XLOCALE_H include (was it changed upstream?)"
 		exit 1
 	fi
+	if ! echo '#include <xlocale.h>' | ${CC} -x c -E - >/dev/null 2>&1; then
+		log "fontconfig: the macOS SDK has no <xlocale.h>"
+		exit 1
+	fi
+	export CPPFLAGS="${CPPFLAGS} -DHAVE_XLOCALE_H=1"
 elif [[ ${TARGET_OS} == "linux" && ${ARCH} == "aarch64" ]]; then
 	export ac_cv_va_copy="C99"
 elif [[ ${TARGET_OS} == "freebsd" ]]; then
@@ -27,46 +28,27 @@ elif [[ ${TARGET_OS} == "freebsd" ]]; then
 	export ac_cv_va_copy="C99"
 elif [[ ${TARGET_OS} == "windows" ]]; then
 	export ac_cv_va_copy="C99"
-	python3 - <<'PYEOF'
-p = "src/fccompat.c"
-s = open(p, encoding="utf-8").read()
-old = """#ifndef _WIN32
-FcLocale
-FcLocaleSetCurrent (FcLocale loc)
-{
-    return uselocale (loc);
-}
-#endif"""
-new = """FcLocale
-FcLocaleSetCurrent (FcLocale loc)
-{
-#ifdef _WIN32
-    /* MSVCRT has no uselocale(); fontconfig only needs a neutral "C" numeric
-       locale around vsnprintf and a fresh thread already uses "C", so return
-       the handle unchanged for the symmetric restore call. */
-    return loc;
-#else
-    return uselocale (loc);
-#endif
-}"""
-assert old in s, "fccompat.c: FcLocaleSetCurrent block not found"
-open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
-
-p = "src/fcint.h"
-s = open(p, encoding="utf-8").read()
-old = """#ifndef _WIN32
-FcPrivate FcLocale
-FcLocaleSetCurrent (FcLocale loc);
-#endif"""
-new = """FcPrivate FcLocale
-FcLocaleSetCurrent (FcLocale loc);"""
-assert old in s, "fcint.h: FcLocaleSetCurrent declaration not found"
-open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
-PYEOF
-	if [ $? -ne 0 ]; then
-		log "fontconfig FcLocaleSetCurrent patch failed"
+	# Up to 2.18.1 this script gave Windows a FcLocaleSetCurrent() of its own:
+	# fontconfig formatted numbers through uselocale(), which the Windows C
+	# runtime does not have. 2.18.4 has a Windows path of its own: with
+	# HAVE__VSNPRINTF_L it formats through _vsnprintf_l() and never calls
+	# FcLocaleSetCurrent(). Only its Meson build looks for that function,
+	# though; the autotools build used here does not, so it is said by hand,
+	# after checking that the source has that path and the toolchain the
+	# function.
+	if ! grep -q '^#elif HAVE__VSNPRINTF_L' src/fcint.h; then
+		log "fontconfig: src/fcint.h has no HAVE__VSNPRINTF_L path (was it removed upstream?)"
 		exit 1
 	fi
+	if ! printf '%s\n' '#include <stdio.h>' '#include <stdarg.h>' '#include <locale.h>' \
+		'int f(char *b, const char *fmt, _locale_t l, va_list a) { return _vsnprintf_l(b, 1, fmt, l, a); }' \
+		'int main(void) { return 0; }' \
+		| ${CC} -x c -Werror=implicit-function-declaration -o /tmp/fc_vsnprintf_l.exe - >/dev/null 2>&1; then
+		log "fontconfig: the Windows toolchain (${CC}) has no _vsnprintf_l"
+		exit 1
+	fi
+	rm -f /tmp/fc_vsnprintf_l.exe
+	export CPPFLAGS="${CPPFLAGS} -DHAVE__VSNPRINTF_L=1"
 fi
 
 ./autogen.sh --prefix=${PREFIX} --disable-docs --enable-libxml2 --enable-static --disable-shared \

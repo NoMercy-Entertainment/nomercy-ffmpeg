@@ -5,13 +5,13 @@ if [[ ${TARGET_OS} == "linux" || ${TARGET_OS} == "windows" || ${ARCH} == "arm64"
 fi
 
 # Versions
-LIBRSVG_VERSION=2.61.5
-GLIB_VERSION=2.88.4
-CAIRO_VERSION=1.18.2
-PANGO_VERSION=1.54.0
+LIBRSVG_VERSION=2.63.4
+GLIB_VERSION=2.90.2
+CAIRO_VERSION=1.18.6
+PANGO_VERSION=1.58.2
 GDK_PIXBUF_VERSION=2.44.8
-PIXMAN_VERSION=0.44.2
-LIBFFI_VERSION=3.4.6
+PIXMAN_VERSION=0.46.4
+LIBFFI_VERSION=3.8.2
 PCRE2_VERSION=10.49
 
 # Store original flags
@@ -38,6 +38,10 @@ build_libffi() {
     wget -O libffi.tar.gz https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz >/dev/null 2>&1
     if [ $? -ne 0 ]; then
         log "libffi download failed"
+        return 1
+    fi
+    if ! echo "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92  libffi.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
+        log "libffi ${LIBFFI_VERSION}: the tarball is not the pinned one (SHA-256 mismatch)"
         return 1
     fi
     
@@ -158,6 +162,20 @@ build_glib2() {
         }
     fi
     cd glib
+
+    # CVE-2026-140063 (GDBus): the fix is on glib's main branch and in no
+    # stable release. The patch must apply, and the fix must be in the tree
+    # afterwards. A tree that already has it is left alone.
+    if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusprivate.c) -ne 1 ]]; then
+        git apply /scripts/includes/glib-gdbus-read-buffer.patch || {
+            log "glib2 ${GLIB_VERSION}: glib-gdbus-read-buffer.patch does not apply"
+            exit 1
+        }
+    fi
+    if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusprivate.c) -ne 1 ]]; then
+        log "glib2 ${GLIB_VERSION}: the GDBus read-buffer fix (CVE-2026-140063) is not in gio/gdbusprivate.c after applying the patch"
+        exit 1
+    fi
 
     # Create meson cross file additions for glib
     local glib_cross_file="/build/glib_cross_file.txt"
@@ -418,6 +436,26 @@ build_pango() {
     # Create pango-specific cross file with additional link args for static deps
     local pango_cross_file="/build/pango_cross_file.txt"
     cp /build/cross_file.txt "${pango_cross_file}"
+
+    # pango 1.58 asks meson for three things 1.54 did not: an Objective-C
+    # compiler (add_languages('objc')), host_machine.subsystem(), and, with a
+    # quartz cairo, a Cocoa viewer under utils/ that needs a
+    # glib-compile-resources this builder can run (the one in the prefix is a
+    # Mach-O file). The first two go into the cross file; utils/ is the
+    # command-line viewer, which is not installed into any archive, so it is
+    # left out. Each edit is checked: a change of pango's build files must stop
+    # here and not silently do nothing.
+    sed -i "s/^\[binaries\]$/[binaries]\nobjc = '${CROSS_PREFIX}clang'/" "${pango_cross_file}"
+    sed -i "s/^system = 'darwin'$/system = 'darwin'\nsubsystem = 'macos'/" "${pango_cross_file}"
+    if ! grep -q "^objc = " "${pango_cross_file}" || ! grep -q "^subsystem = 'macos'$" "${pango_cross_file}"; then
+        log "pango: the cross file did not take the objc compiler or the subsystem"
+        return 1
+    fi
+    if [ "$(grep -c "^subdir('utils')$" meson.build)" != 1 ]; then
+        log "pango ${PANGO_VERSION}: subdir('utils') is not in meson.build exactly once"
+        return 1
+    fi
+    sed -i "/^subdir('utils')$/d" meson.build
     
     # Add all required static library dependencies for link tests to pass
     {
@@ -438,6 +476,8 @@ build_pango() {
         -Dcairo=enabled \
         -Dlibthai=disabled \
         -Dsysprof=disabled \
+        -Dbuild-testsuite=false \
+        -Dbuild-examples=false \
         --cross-file="${pango_cross_file}" .. 2>&1 | log -a
 
     if [ ${PIPESTATUS[0]} -ne 0 ]; then
@@ -584,7 +624,7 @@ build_librsvg() {
     fi
     cd librsvg
 
-    # url 2.5.7 in librsvg 2.61.5's Cargo.lock has an advisory with a fixed
+    # url 2.5.8 in librsvg 2.63.4's Cargo.lock has an advisory with a fixed
     # release (RUSTSEC-2026-0592, fixed in 2.5.9) and ends up in the static
     # library: move that crate alone in the lock file and check that it
     # took. The same step and the reasons are in scripts/50-librsvg.sh.

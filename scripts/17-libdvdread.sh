@@ -12,40 +12,57 @@ clone_retry() {
     return 1
 }
 
-EXTRA_FLAGS=""
-
-if [[ ${TARGET_OS} == "darwin" ]]; then
-    EXTRA_FLAGS="--without-iconv"
-fi
-
 #region libdvdcss
-clone_retry 1.4.3 https://github.com/NoMercy-CI-Mirrors/libdvdcss.git /build/libdvdcss || exit 1
+# 1.5.0 removed autotools; 1.6.0 builds with Meson only, as libdvdnav below.
+clone_retry 1.6.0 https://github.com/NoMercy-CI-Mirrors/libdvdcss.git /build/libdvdcss || exit 1
 cd /build/libdvdcss
 
-autoreconf -i
-./configure --prefix=${PREFIX} --prefix=${PREFIX} --enable-static --disable-shared ${EXTRA_FLAGS} \
-    --host=${CROSS_PREFIX%-} 2>&1 | log
+meson setup build --prefix=${PREFIX} --libdir=lib --buildtype=release \
+    --default-library=static --wrap-mode=nodownload \
+    -Denable_docs=false -Denable_examples=false \
+    --cross-file="/build/cross_file.txt" 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi
 
-make -j$(nproc) && make install || exit 1
-echo "Libs.private: -lstdc++" >>${PREFIX}/lib/pkgconfig/libdvdcss.pc
+ninja -j$(nproc) -C build && ninja -C build install || exit 1
+dvdcss_pc=${PREFIX}/lib/pkgconfig/libdvdcss.pc
+if [ ! -f "${dvdcss_pc}" ]; then
+    log "libdvdcss: ${dvdcss_pc} was not installed"
+    exit 1
+fi
+# One Libs.private field: pkg-config rejects a file that has two, and Meson
+# writes one itself on darwin (CoreFoundation, IOKit).
+if grep -q '^Libs.private:' "${dvdcss_pc}"; then
+    sed -i 's|^Libs.private:.*|& -lstdc++|' "${dvdcss_pc}"
+else
+    echo "Libs.private: -lstdc++" >>"${dvdcss_pc}"
+fi
 rm -rf /build/libdvdcss && cd /build
 #endregion
 
 #region libdvdread
-clone_retry 6.1.3 https://github.com/NoMercy-CI-Mirrors/libdvdread.git /build/libdvdread || exit 1
+# 7.0.0 removed autotools; 7.1.1 builds with Meson only. FFmpeg 9.1 asks for
+# dvdread >= 6.1.1, and libdvdnav 7.0.0 for >= 6.0.0.
+clone_retry 7.1.1 https://github.com/NoMercy-CI-Mirrors/libdvdread.git /build/libdvdread || exit 1
 cd /build/libdvdread
 
-autoreconf -i
-./configure --prefix=${PREFIX} --prefix=${PREFIX} --enable-static --disable-shared --with-libdvdcss ${EXTRA_FLAGS} \
-    --host=${CROSS_PREFIX%-} 2>&1 | log
+# --wrap-mode=nodownload: dvdcss must be the one built above.
+meson setup build --prefix=${PREFIX} --libdir=lib --buildtype=release \
+    --default-library=static --wrap-mode=nodownload \
+    -Denable_docs=false -Dlibdvdcss=enabled \
+    --cross-file="/build/cross_file.txt" 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi
 
-make -j$(nproc) && make install || exit 1
+ninja -j$(nproc) -C build && ninja -C build install || exit 1
+if [ ! -f "${PREFIX}/lib/pkgconfig/dvdread.pc" ]; then
+    log "libdvdread: ${PREFIX}/lib/pkgconfig/dvdread.pc was not installed"
+    exit 1
+fi
+# Not the file pkg-config reads (that is dvdread.pc, which Meson wrote):
+# scripts/58-dvdread-protocol.sh tests for this one by name.
 echo "Libs.private: -ldvdnav -ldvdcss -lstdc++" >>${PREFIX}/lib/pkgconfig/libdvdread.pc
 rm -rf /build/libdvdread && cd /build
 #endregion

@@ -149,7 +149,7 @@ check_vulkan() { # target-os  outdir  binary  unstripped-binary
     [[ -f ${out}/libggml-vulkan.a ]] || fail "${os}: no libggml-vulkan.a was produced (NM_VULKAN should be 1 here)"
 
     # Link order. A static linker resolves left to right, so -lggml-vulkan must
-    # come before the archive carrying the shim that defines its three loader
+    # come before the archive carrying the shim that defines its four loader
     # symbols. Checked on the generated whisper.pc, not on the generator.
     local libs; libs=$(grep -E "^Libs:" "${out}/whisper.pc")
     case "${libs}" in
@@ -178,16 +178,16 @@ OD=aarch64-linux-gnu-objdump
 echo "-- undefined loader symbols in libggml-vulkan.a (the shim has to supply these)"
 undef=$(${N} --undefined-only /o/libggml-vulkan.a 2>/dev/null | grep -oE "\bvk[A-Za-z0-9]+" | sort -u)
 echo "${undef}" | sed "s/^/   /"
-for s in vkGetInstanceProcAddr vkCmdCopyBuffer vkGetPhysicalDeviceFeatures2; do
+for s in vkGetInstanceProcAddr vkGetDeviceProcAddr vkCmdCopyBuffer vkGetPhysicalDeviceFeatures2; do
     echo "${undef}" | grep -qx "${s}" || { echo "   MISSING undefined symbol ${s}"; exit 1; }
 done
 n=$(echo "${undef}" | grep -c . )
-[ "${n}" = "3" ] || { echo "   expected exactly 3 undefined vk* symbols, got ${n}"; exit 1; }
+[ "${n}" = "4" ] || { echo "   expected exactly 4 undefined vk* symbols, got ${n}"; exit 1; }
 
 echo "-- the shim itself, inside libggml-cpu-variants.a"
 # This is the windows-aarch64 MRI/ADDMOD check. One definition, not zero (the
 # ADDMOD line silently dropped) and not several (the object added twice).
-for s in vkGetInstanceProcAddr vkCmdCopyBuffer vkGetPhysicalDeviceFeatures2; do
+for s in vkGetInstanceProcAddr vkGetDeviceProcAddr vkCmdCopyBuffer vkGetPhysicalDeviceFeatures2; do
     c=$(${N} --defined-only /o/libggml-cpu-variants.a 2>/dev/null | grep -cE "[ ]T ${s}$")
     echo "   ${s}: ${c} definition(s)"
     [ "${c}" = "1" ] || { echo "   expected exactly 1"; exit 1; }
