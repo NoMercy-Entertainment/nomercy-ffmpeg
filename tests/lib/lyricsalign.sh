@@ -150,7 +150,7 @@ def num(x):
 
 path, mode, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 head, lines = load(path)
-for key in ("model", "language", "lines", "written", "mapping_misses", "check"):
+for key in ("model", "language", "lines", "written", "silent_frames", "mapping_misses", "check"):
     if key not in head:
         sys.exit(f"header lacks {key}: {head}")
 if head["lines"] != len(lines):
@@ -674,6 +674,86 @@ print(f"a hum before the first word: lead_in {kept['lead_in']} with long_walkbac
 PY
 	then :; else
 		_la_fail "a walk-back through a hum must be cut to 0.1 s by default and kept with long_walkback=0.8" "${LA_DIR}/err3.txt"; rc=1
+	fi
+	_la_cleanup
+	return ${rc}
+}
+
+# #142: a phone cannot stand where nobody sings. A 20 ms frame in which the
+# vocals are below silence_floor (dBFS, default -70) can only be blank, in
+# both alignments, and the header counts those frames as silent_frames.
+# -200 is off: the level of digital silence is -180.
+#
+# The JFK clip has a few frames under -70 dB of its own; the sentence is
+# placed the same with the rule and without, so the lines are the same bytes
+# and only the header's count differs. Then the clip, 12 s of digital silence
+# and the clip again, with the sentence twice and a 220 Hz tone as backing
+# (so the check signal is NOT silent in the gap): both sentences are written,
+# the second 23 s after the first (11 s of clip, 12 s of gap), no word stands
+# in the gap, and silent_frames is the gap's 600 frames plus the clip's own,
+# twice.
+test_lyricsalign_silence_floor() {
+	_la_inputs || return 2
+	_la_workdir
+	local rc=0 help gap
+	help="$("${FFMPEG}" -hide_banner -h filter=lyricsalign 2>&1)" || true
+	if ! grep -Eq 'silence_floor +<float>.*\(default -70\)' <<<"${help}"; then
+		echo "FAIL: -h filter=lyricsalign does not list silence_floor (float, default -70)"
+		grep -E 'silence_floor' <<<"${help}" | sed 's/^/   | /'
+		rc=1
+	fi
+	if _la_run "${LA_DIR}/o" "${LA_DIR}/e1" null "${LA_TEXT}" "silence_floor=1" || ! grep -q "silence_floor" "${LA_DIR}/e1"; then
+		_la_fail "silence_floor=1 is over 0 dBFS and must fail init naming the option" "${LA_DIR}/e1"; rc=1
+	fi
+	if _la_run "${LA_DIR}/on.jsonl" "${LA_DIR}/err.txt" null "${LA_TEXT}" "destination=-" &&
+	   _la_run "${LA_DIR}/off.jsonl" "${LA_DIR}/err2.txt" null "${LA_TEXT}" "destination=-:silence_floor=-200" &&
+	   _la_check "${LA_DIR}/on.jsonl" gate_c "${LA_DIR}/fixture.json" &&
+	   _la_check "${LA_DIR}/off.jsonl" gate_c "${LA_DIR}/fixture.json"; then :; else
+		_la_fail "the JFK line must be written with the default floor and with silence_floor=-200" "${LA_DIR}/err2.txt"; rc=1
+	fi
+	{ cat "${LA_DIR}/${LA_TEXT}"; cat "${LA_DIR}/${LA_TEXT}"; } >"${LA_DIR}/twice.txt"
+	gap="[0:a]asplit=2[a1][a2];anullsrc=r=16000:cl=mono:d=12[gap];[a1][gap][a2]concat=n=3:v=0:a=1[v];sine=frequency=220:sample_rate=16000[b]"
+	if _la_run "${LA_DIR}/gap.jsonl" "${LA_DIR}/err3.txt" "${gap}" twice.txt "destination=-" &&
+	   _la_run "${LA_DIR}/gap-off.jsonl" "${LA_DIR}/err4.txt" "${gap}" twice.txt "destination=-:silence_floor=-200" &&
+	   python3 - "${LA_DIR}/on.jsonl" "${LA_DIR}/off.jsonl" "${LA_DIR}/gap.jsonl" "${LA_DIR}/gap-off.jsonl" <<'PY'
+import json, sys
+
+def load(path):
+    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+    return rows[0], rows[1:]
+
+(on_head, on), (off_head, off), (gap_head, gap), (gapoff_head, _) = (load(p) for p in sys.argv[1:5])
+for name, head in (("default", on_head), ("silence_floor=-200", off_head), ("gap", gap_head), ("gap, off", gapoff_head)):
+    if not isinstance(head.get("silent_frames"), int):
+        sys.exit(f"{name}: the header has no silent_frames count: {head}")
+if off_head["silent_frames"] != 0 or gapoff_head["silent_frames"] != 0:
+    sys.exit(f"silence_floor=-200 is off: silent_frames must be 0, is {off_head['silent_frames']} and {gapoff_head['silent_frames']}")
+if on != off:
+    sys.exit("the JFK line differs between the default floor and silence_floor=-200")
+
+clip_silent = on_head["silent_frames"]
+gap_frames = gap_head["silent_frames"] - 2 * clip_silent
+if abs(gap_frames - 600) > 2:
+    sys.exit(f"12 s of silence is 600 frames: silent_frames {gap_head['silent_frames']} minus twice the clip's {clip_silent} is {gap_frames}")
+if len(gap) != 2 or any(r["start"] is None for r in gap):
+    sys.exit(f"both sentences must be written: {[r.get('reason', 'ok') for r in gap]}")
+one = on[0]
+first, second = gap
+if abs(first["start"] - one["start"]) > 0.02 + 1e-9 or abs(first["end"] - one["end"]) > 0.02 + 1e-9:
+    sys.exit(f"the first sentence is not where the clip alone has it: {first['start']}-{first['end']} against {one['start']}-{one['end']}")
+if abs((second["start"] - first["start"]) - 23.0) > 0.04 + 1e-9:
+    sys.exit(f"the second sentence should start 23 s after the first (11 s of clip, 12 s of gap): {first['start']} and {second['start']}")
+for r, lo, hi in ((first, 0.0, 11.0), (second, 23.0, 34.0)):
+    for w in r["words"]:
+        if w["start"] is None:
+            continue
+        if w["start"] < lo - 1e-9 or w["end"] > hi + 0.02 + 1e-9:
+            sys.exit(f"line {r['index']}: word {w['text']} at {w['start']}-{w['end']} is outside its copy of the clip ({lo}-{hi}), so in the gap")
+print(f"silent_frames {clip_silent} on the clip and {gap_head['silent_frames']} with a 12 s gap ({gap_frames} for the gap); "
+      f"sentences at {first['start']} and {second['start']}, no word in the gap; -200 counts 0 and writes the same JFK line")
+PY
+	then :; else
+		_la_fail "speech, 12 s of silence, speech: both sentences on the speech, none in the gap, the gap counted" "${LA_DIR}/err3.txt"; rc=1
 	fi
 	_la_cleanup
 	return ${rc}

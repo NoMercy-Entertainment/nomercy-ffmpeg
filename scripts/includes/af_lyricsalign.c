@@ -119,7 +119,7 @@
 #define NM_W2V2_FREE(p)     av_free(p)
 #include "nm_lyricsalign_w2v2.h"
 
-#define LA_VERSION "1.2.0"
+#define LA_VERSION "1.3.0"
 
 typedef struct LaLine {
     char *text;                 /* the text line, without its line ending */
@@ -150,12 +150,14 @@ typedef struct LyricsAlignContext {
     float soft_walkback;
     float long_walkback;
     int unheard_island;
+    float silence_floor;
 
     /* text */
     LaLine *lines;
     int n_lines;
     int mapping_misses;
     int phonemized;
+    int silent_frames;          /* frames of the vocals the silence rule made blank (#142) */
 
     /* audio: 16 kHz mono float copies of both inputs */
     SwrContext *swr[2];
@@ -652,8 +654,8 @@ static void la_write_header(AVFilterContext *ctx, int written, const char *check
     la_json_str(&b, nm_w2v2_name(s->model));
     av_bprintf(&b, ",\"language\":");
     la_json_str(&b, s->language);
-    av_bprintf(&b, ",\"lines\":%d,\"written\":%d,\"mapping_misses\":%d,\"check\":\"%s\"}",
-               s->n_lines, written, s->mapping_misses, check);
+    av_bprintf(&b, ",\"lines\":%d,\"written\":%d,\"silent_frames\":%d,\"mapping_misses\":%d,\"check\":\"%s\"}",
+               s->n_lines, written, s->silent_frames, s->mapping_misses, check);
     la_emit(ctx, &b);
     av_bprint_finalize(&b, NULL);
 }
@@ -707,10 +709,12 @@ static void la_dump_emissions(AVFilterContext *ctx, const float *logp, int frame
     freeenv_utf8(path);
 }
 
-/* Place the token chain on one signal: emissions, star column, Viterbi.
- * Returns 1 placed (out filled), 0 no path, <0 error. */
+/* Place the token chain on one signal: emissions, the silence rule, star
+ * column, Viterbi. vocal_db is the level of the VOCAL STEM per model frame,
+ * whichever signal pcm is (#142); *silent gets the number of frames the rule
+ * made blank. Returns 1 placed (out filled), 0 no path, <0 error. */
 static int la_place(AVFilterContext *ctx, const float *pcm, int n, const int *tokens, int n_tokens,
-                    NMLaPlace *out, int dump)
+                    NMLaPlace *out, int dump, const float *vocal_db, int n_vocal, int *silent)
 {
     LyricsAlignContext *s = ctx->priv;
     const int V = nm_w2v2_vocab_n(s->model);
@@ -727,6 +731,9 @@ static int la_place(AVFilterContext *ctx, const float *pcm, int n, const int *to
     }
     if (dump)
         la_dump_emissions(ctx, logp, frames, V);
+    /* a phone cannot stand where nobody sings (#142); after the dump, which
+     * is the model's own output */
+    *silent = nm_la_silence_blank(logp, frames, V, nm_w2v2_blank(s->model), vocal_db, n_vocal, s->silence_floor);
     star = nm_la_add_star(logp, frames, V);
     av_free(logp);
     if (!star)
@@ -824,7 +831,7 @@ static int la_align_and_write(AVFilterContext *ctx)
     const int soft_hops = (int) lrint(s->soft_walkback * (double) NM_LA_RATE / NM_LA_ENV_HOP);
     /* long_walkback too: a step-7 walk of more hops than this is not an onset (#141) */
     const int long_hops = (int) lrint(s->long_walkback * (double) NM_LA_RATE / NM_LA_ENV_HOP);
-    int n_env = 0, n_rms20 = 0, common, backing_silent = 1, prev_end = -1;
+    int n_env = 0, n_rms20 = 0, common, backing_silent = 1, prev_end = -1, silent_check = 0;
     const char *check_name;
     AVBPrint body;
 
@@ -853,8 +860,16 @@ static int la_align_and_write(AVFilterContext *ctx)
             tokens[n_tokens++] = V;
     }
 
+    /* the vocals' level per 20 ms, one value per frame of the model: the
+     * silence rule reads it in both alignments (#142), step 7c later on */
+    rms20 = nm_la_rms_db(s->pcm[0], s->n[0], NM_LA_HOP, &n_rms20);
+    if (!rms20) {
+        ret = AVERROR(ENOMEM);
+        goto done;
+    }
+
     /* steps 2, 3, 5 on the vocals */
-    rc_v = la_place(ctx, s->pcm[0], s->n[0], tokens, n_tokens, placed_v, 1);
+    rc_v = la_place(ctx, s->pcm[0], s->n[0], tokens, n_tokens, placed_v, 1, rms20, n_rms20, &s->silent_frames);
     if (rc_v < 0) {
         ret = rc_v;
         goto done;
@@ -886,7 +901,7 @@ static int la_align_and_write(AVFilterContext *ctx)
         }
         for (int i = 0; i < common; i++)
             check[i] = s->pcm[0][i] + s->blend * s->pcm[1][i];
-        rc_c = la_place(ctx, check, common, tokens, n_tokens, placed_c, 0);
+        rc_c = la_place(ctx, check, common, tokens, n_tokens, placed_c, 0, rms20, n_rms20, &silent_check);
         if (rc_c < 0) {
             ret = rc_c;
             goto done;
@@ -896,11 +911,10 @@ static int la_align_and_write(AVFilterContext *ctx)
             av_log(ctx, AV_LOG_WARNING, "lyricsalign: the check alignment has no path; every line is check_failed\n");
     }
 
-    /* step 7 needs the vocals' envelope, 7c their level per 20 ms as well */
+    /* step 7 needs the vocals' envelope; 7c their level per 20 ms as well,
+     * which is rms20 from above */
     env = nm_la_envelope_db(s->pcm[0], s->n[0], &n_env);
-    if (env && s->unheard_island)
-        rms20 = nm_la_rms_db(s->pcm[0], s->n[0], NM_LA_HOP, &n_rms20);
-    if (!env || (s->unheard_island && !rms20)) {
+    if (!env) {
         ret = AVERROR(ENOMEM);
         goto done;
     }
@@ -964,6 +978,9 @@ static int la_align_and_write(AVFilterContext *ctx)
         }
     }
     av_log(ctx, AV_LOG_INFO, "lyricsalign: %d of %d lines written (check: %s)\n", written, s->n_lines, check_name);
+    if (s->silent_frames)
+        av_log(ctx, AV_LOG_INFO, "lyricsalign: %d of %d frames of the vocals are below %.0f dBFS and can hold no phone\n",
+               s->silent_frames, n_rms20, s->silence_floor);
 done:
     av_bprint_finalize(&body, NULL);
     av_free(tokens);
@@ -1346,6 +1363,7 @@ static const AVOption lyricsalign_options[] = {
     { "soft_walkback", "Seconds a line that begins on a vowel or sonorant may start before its first phone; 0 disables", OFFSET(soft_walkback), AV_OPT_TYPE_FLOAT, { .dbl = 0.1 }, 0.0, 0.8, .flags = FLAGS },
     { "long_walkback", "Seconds an onset walk-back may run before it is taken as not an onset; the line then starts at most 0.1 s before its first phone (0.8: every walk stands)", OFFSET(long_walkback), AV_OPT_TYPE_FLOAT, { .dbl = 0.3 }, 0.0, 0.8, .flags = FLAGS },
     { "unheard_island", "Start a line whose first word was not heard on the sound no word claims before it; 0 disables", OFFSET(unheard_island), AV_OPT_TYPE_INT, { .i64 = 1 }, 0, 1, .flags = FLAGS },
+    { "silence_floor", "dBFS: a 20 ms frame in which the vocals are below this can hold no phone (-200: every frame can)", OFFSET(silence_floor), AV_OPT_TYPE_FLOAT, { .dbl = NM_LA_SILENCE_FLOOR_DB }, NM_LA_SILENCE_OFF_DB, 0.0, .flags = FLAGS },
     { NULL }
 };
 

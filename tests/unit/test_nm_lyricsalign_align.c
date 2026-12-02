@@ -987,6 +987,107 @@ static void test_times_print_as_before(void)
     CHECK_EQ_INT(differ, 0);
 }
 
+/* #142: a phone cannot stand where nobody sings. Emissions over three
+ * stretches of ten frames, sound, silence, sound, in which the SILENT
+ * stretch has the highest probability for the first phone of the line (the
+ * band plays there and the model hears a vowel in it). Chain: star, a, b,
+ * star, as the filter builds it for one line. */
+static void test_silence_blank(void)
+{
+    enum { F = 30, V = 3, BLANK = 0, A = 1, B = 2, STAR = V };
+    const int tokens[4] = { STAR, A, B, STAR };
+    float *m = emissions(F, V, 0.05f);
+    float *plain, *ruled, *star;
+    float db[F], loud[F];
+    NMLaPlace out[4];
+    int made;
+
+    for (int t = 0; t < F; t++) {
+        set(m, V, t, BLANK, 0.9f);
+        db[t] = t >= 10 && t < 20 ? -90.0f : -20.0f;
+        loud[t] = -20.0f;
+    }
+    /* a at 0.9 in the silence, at 0.55 where somebody sings; b at 25-26 */
+    for (int t = 12; t <= 13; t++) { set(m, V, t, BLANK, 0.05f); set(m, V, t, A, 0.9f); }
+    for (int t = 22; t <= 23; t++) { set(m, V, t, BLANK, 0.35f); set(m, V, t, A, 0.55f); set(m, V, t, B, 0.1f); }
+    for (int t = 25; t <= 26; t++) { set(m, V, t, BLANK, 0.05f); set(m, V, t, B, 0.9f); }
+    plain = malloc(sizeof(*plain) * F * V);
+    ruled = malloc(sizeof(*ruled) * F * V);
+    CHECK(plain != NULL && ruled != NULL);
+    if (!plain || !ruled)
+        goto done;
+    memcpy(plain, m, sizeof(*plain) * F * V);
+    memcpy(ruled, m, sizeof(*ruled) * F * V);
+
+    /* without the rule the first phone lands in the silent stretch */
+    star = nm_la_add_star(plain, F, V);
+    CHECK(star != NULL);
+    if (star) {
+        CHECK_EQ_INT(nm_la_viterbi(star, F, V + 1, tokens, 4, BLANK, STAR, NM_LA_LINE_BLANK_PENALTY, out), 1);
+        CHECK_EQ_INT(out[1].first, 12);
+        CHECK_EQ_INT(out[1].last, 13);
+        NM_LA_FREE(star);
+    }
+
+    /* the switches that leave everything as it is: the off value, a stem
+     * that is never under the floor, no levels at all */
+    CHECK_EQ_INT(nm_la_silence_blank(ruled, F, V, BLANK, db, F, NM_LA_SILENCE_OFF_DB), 0);
+    CHECK(!memcmp(ruled, m, sizeof(*ruled) * F * V));
+    CHECK_EQ_INT(nm_la_silence_blank(ruled, F, V, BLANK, loud, F, NM_LA_SILENCE_FLOOR_DB), 0);
+    CHECK(!memcmp(ruled, m, sizeof(*ruled) * F * V));
+    CHECK_EQ_INT(nm_la_silence_blank(ruled, F, V, BLANK, NULL, 0, NM_LA_SILENCE_FLOOR_DB), 0);
+    CHECK(!memcmp(ruled, m, sizeof(*ruled) * F * V));
+    /* levels for the first 15 frames only: the frames past them are left alone */
+    CHECK_EQ_INT(nm_la_silence_blank(ruled, F, V, BLANK, db, 15, NM_LA_SILENCE_FLOOR_DB), 5);
+    CHECK(!memcmp(ruled + 15 * V, m + 15 * V, sizeof(*ruled) * (F - 15) * V));
+    memcpy(ruled, m, sizeof(*ruled) * F * V);
+
+    /* with the rule: ten frames become blank, in the silence and nowhere else */
+    made = nm_la_silence_blank(ruled, F, V, BLANK, db, F, NM_LA_SILENCE_FLOOR_DB);
+    CHECK_EQ_INT(made, 10);
+    for (int t = 0; t < F; t++) {
+        if (t >= 10 && t < 20) {
+            CHECK(ruled[t * V + BLANK] == 0.0f);
+            CHECK(ruled[t * V + A] <= NM_LA_NEG / 2 && ruled[t * V + B] <= NM_LA_NEG / 2);
+        } else {
+            CHECK(!memcmp(ruled + t * V, m + t * V, sizeof(*ruled) * V));
+        }
+    }
+    star = nm_la_add_star(ruled, F, V);
+    CHECK(star != NULL);
+    if (star) {
+        for (int t = 10; t < 20; t++)
+            CHECK(star[t * (V + 1) + STAR] <= NM_LA_NEG / 2);    /* the star of a silent frame is impossible too */
+        CHECK_EQ_INT(nm_la_viterbi(star, F, V + 1, tokens, 4, BLANK, STAR, NM_LA_LINE_BLANK_PENALTY, out), 1);
+        CHECK_EQ_INT(out[1].first, 22);                          /* the first phone, where somebody sings */
+        CHECK_EQ_INT(out[1].last, 23);
+        CHECK_EQ_INT(out[2].first, 25);
+        /* no token and no star stands on a frame under the floor */
+        for (int i = 0; i < 4; i++)
+            CHECK(out[i].first < 0 || out[i].last < 10 || out[i].first >= 20);
+        NM_LA_FREE(star);
+    }
+
+    /* the level of digital silence is under the default floor and above the
+     * off value, so -200 really is off */
+    {
+        float zeros[NM_LA_HOP * 2] = { 0 };
+        int n = 0;
+        float *lvl = nm_la_rms_db(zeros, NM_LA_HOP * 2, NM_LA_HOP, &n);
+
+        CHECK(lvl != NULL);
+        if (lvl) {
+            CHECK_EQ_INT(n, 2);
+            CHECK(lvl[0] < NM_LA_SILENCE_FLOOR_DB && lvl[0] > NM_LA_SILENCE_OFF_DB);
+            NM_LA_FREE(lvl);
+        }
+    }
+done:
+    free(plain);
+    free(ruled);
+    free(m);
+}
+
 static void test_pause_before(void)
 {
     CHECK_EQ_INT(nm_la_pause_before(50, 0), 1);
@@ -1017,6 +1118,7 @@ int main(void)
     test_unheard_island();
     test_rms_db_per_frame();
     test_times_print_as_before();
+    test_silence_blank();
     test_pause_before();
     fprintf(stderr, "%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

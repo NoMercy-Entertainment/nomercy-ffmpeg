@@ -332,6 +332,55 @@ static inline float *nm_la_rms_db(const float *samples, int n, int hop, int *n_e
     return env;
 }
 
+/* ---------------------------------------------------------------------------
+ * Between steps 2 and 3: a phone cannot stand where nobody sings (#142).
+ *
+ * A forced alignment has to put every phone somewhere, and nothing in the
+ * emissions says that a frame in which the vocal stem is digital silence
+ * cannot hold one. On a song with a long instrumental break a repeated
+ * sentence was placed 23.8 s early, inside the break, where the stem was at
+ * -90 dBFS; the check alignment made the same mistake, because the check
+ * signal has the band playing there.
+ *
+ * So a frame of the model in which the VOCAL STEM is below floor_db can only
+ * be blank: its blank gets log 1 and every other column log 0. The star of
+ * such a frame is impossible too, since nm_la_add_star() gives the star a
+ * share of the non-blank mass. vocal_db is the stem's level per frame
+ * (nm_la_rms_db with NM_LA_HOP), n_vocal its length; frames past it are left
+ * alone. The same levels are used for the alignment on the check signal:
+ * that signal is never silent where the band plays, which is the point.
+ *
+ * logp is frames x vocab, changed in place. Returns the number of frames
+ * made blank. A floor_db at or below the level of digital silence
+ * (20·log10(1e-9) = -180) makes none, which is the alignment as it was.
+ *
+ * Measured with the method this was ported from, on JamendoLyrics (79 songs)
+ * and twelve hand-verified tracks: at -70 dB only silence is under the floor
+ * (lines within 0.2 s: 3068 -> 3120 and 594 -> 596, nothing that was right
+ * moves); from -50 dB up quiet singing is under it and good lines move.
+ * ------------------------------------------------------------------------- */
+#define NM_LA_SILENCE_FLOOR_DB (-70.0f)
+#define NM_LA_SILENCE_OFF_DB   (-200.0f)
+
+static inline int nm_la_silence_blank(float *logp, int frames, int vocab, int blank,
+                                      const float *vocal_db, int n_vocal, float floor_db)
+{
+    int made = 0;
+
+    if (!vocal_db)
+        return 0;
+    for (int t = 0; t < frames && t < n_vocal; t++) {
+        float *row = logp + (size_t) t * vocab;
+
+        if (!(vocal_db[t] < floor_db))
+            continue;
+        for (int v = 0; v < vocab; v++)
+            row[v] = v == blank ? 0.0f : NM_LA_NEG;
+        made++;
+    }
+    return made;
+}
+
 /* The envelope the walk-backs read: one value per 10 ms hop. */
 static inline float *nm_la_envelope_db(const float *samples, int n, int *n_env)
 {
