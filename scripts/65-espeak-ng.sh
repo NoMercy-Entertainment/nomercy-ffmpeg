@@ -43,9 +43,9 @@ rm -rf /build/espeak-ng
 mkdir -p /build/espeak-ng
 cd /build/espeak-ng
 
-log "Step 0: clone espeak-ng ${espeak_version}"
-if ! git clone --quiet --depth 1 --branch "${espeak_version}" https://github.com/espeak-ng/espeak-ng.git src 2>&1 | log -a; then
-    log "  ✗ ERROR: clone of espeak-ng ${espeak_version} failed"
+log "Step 0: fetch espeak-ng ${espeak_version}"
+if ! fetch-source espeak-ng-${espeak_version} ec495f86f7bdbdce7a8fd94c3ef9b0162c5b833c78c3b00830bbb0e028eb7aa3 src 2>&1 | log -a; then
+    log "  ✗ ERROR: fetching espeak-ng ${espeak_version} failed"
     exit 1
 fi
 espeak_got=$(git -C src rev-parse HEAD)

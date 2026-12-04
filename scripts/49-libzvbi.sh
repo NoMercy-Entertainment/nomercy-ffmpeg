@@ -10,7 +10,7 @@ rm -r ${PREFIX}/lib/pkgconfig/zvbi-0.2.pc
 
 touch /ffmpeg_build.log
 
-git clone --depth 1 --branch v${ZVBI_VERSION} https://github.com/zapping-vbi/zvbi.git zvbi
+fetch-source zvbi-${ZVBI_VERSION} a1e9ce367185cbd69e123834a8e25c783a6bb5c8baad9bce8e66c94088b781d7 zvbi || exit 1
 cd zvbi
 
 EXTRA_FLAGS=""

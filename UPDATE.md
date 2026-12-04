@@ -323,6 +323,40 @@
   on Linux x86_64 and Windows x86_64 the lists of filters, encoders,
   decoders, hwaccels, muxers, demuxers, protocols, bitstream filters and
   devices are identical.
+- Build: every source the build downloads now comes from the organisation's
+  sources mirror (<https://github.com/NoMercy-CI-Mirrors/sources>), one file
+  per source, used only if its SHA-256 is the one written in the build file.
+  - Why: the base image cloned 55 repositories from GitHub and the platform
+    builds another 38 between them, plus submodules. GitHub refuses a burst of
+    that size from one address, and the refusal looks like a missing
+    repository ("could not read Username for 'https://github.com'"). On
+    2026-12-04 a build stopped on it in the clone of libbluray, after five
+    retries over five minutes, while the same clone worked from elsewhere.
+    The two builds before it had stopped in the submodules of OpenSSL (git
+    could not update `gost-engine` on the runner).
+  - A git source is now `<name>-<version>.tar.gz` in the mirror: the directory
+    the build's own `git clone` command gave, `.git` included, with the
+    submodules the build fetched afterwards (shaderc's dependencies,
+    libplacebo's and libjxl's submodules, glib's gvdb, pcre2's sljit for
+    macOS). The build file says `fetch-source <release> <sha256> <directory>`.
+    93 sources. Each was fetched back from the mirror with the build's own
+    helper and compared with the clone it was made from: no file differs.
+  - The files that were downloads already (release tarballs, the mingw-w64
+    D3D12 headers, llvm-mingw) are in the mirror under their own names and
+    are tried there first, then at their origin, with the same SHA-256.
+    New in the mirror for this: OpenSSL, libiconv 1.19.1, LAME 4.0, gettext
+    1.0, fribidi, expat, libffi, fdk-aac, llvm-mingw and the two headers.
+  - OpenSSL comes from its release tarball instead of a clone with sixteen
+    submodules the build never used. Each of the tarball's 6052 files is byte
+    for byte the file at the tag.
+  - Three sources that followed a branch are fixed at the commit they had on
+    2026-12-04: x264 (`stable`, b35605ac), libxml2 (branch `2.15`, 96498992,
+    which is v2.15.4) and osxcross (ce3a5af9).
+  - Not in the mirror: the macOS SDK (Apple's licence does not allow passing
+    it on), the four NoMercy projects taken at their newest release, and what
+    package managers fetch (Ubuntu and Alpine packages, Rust crates, Meson).
+  - A version bump needs its file in the mirror first:
+    `tools/mirror-sources/README.md`.
 - **FFmpeg 9.0.2 → 9.1.** Built from the release tarball, so `ffmpeg
   -version` says `9.1`. **The archives are now named `ffmpeg-9.1-<platform>…`**
   (they were `ffmpeg-9.0-…`): a download that names the full file has to

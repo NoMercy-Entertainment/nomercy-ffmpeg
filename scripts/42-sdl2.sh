@@ -8,7 +8,7 @@ CONFIG_ARG="-DSDL_SHARED=OFF \
 
 if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     # xxf86vm
-    git clone --branch libXxf86vm-1.1.7 https://github.com/NoMercy-CI-Mirrors/libxxf86vm.git /build/libxxf86vm
+    fetch-source libxxf86vm-1.1.7 7d7981ee5a03e67930741f7d7b643cc68ead8d10d41202a61afb3e48d150426d /build/libxxf86vm || exit 1
     cd /build/libxxf86vm
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -22,7 +22,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxxf86vm && cd /build
 
     # xrender
-    git clone --branch libXrender-0.9.13 https://github.com/NoMercy-CI-Mirrors/libxrender.git /build/libxrender
+    fetch-source libxrender-0.9.13 b8837215eae1646da15c656e0416d6a151018ad85e6fc66483aca10a5b57ac51 /build/libxrender || exit 1
     cd /build/libxrender
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -36,7 +36,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxrender && cd /build
 
     # xscrnsaver
-    git clone --branch libXScrnSaver-1.2.5 https://github.com/NoMercy-CI-Mirrors/libxscrnsaver.git /build/libxscrnsaver
+    fetch-source libxscrnsaver-1.2.5 c561f9747bd3b2c89ec52696320723e07c508362d71e482ce88f105f0b32a8c0 /build/libxscrnsaver || exit 1
     cd /build/libxscrnsaver
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -50,7 +50,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxscrnsaver && cd /build
 
     # xrandr
-    git clone --branch libXrandr-1.5.5 https://github.com/NoMercy-CI-Mirrors/libxrandr.git /build/libxrandr
+    fetch-source libxrandr-1.5.5 7f05ffecb8a8d6c2953bf796a87ef828c362b144ea97117f904e4546de081112 /build/libxrandr || exit 1
     cd /build/libxrandr
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -64,7 +64,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxrandr && cd /build
 
     # xi
-    git clone --branch libXi-1.8.4 https://github.com/NoMercy-CI-Mirrors/libxi.git /build/libxi
+    fetch-source libxi-1.8.4 a7d962c17a6b063b23c619ee9cf227538c85209e72ce64ae0b8d5e0f597649b0 /build/libxi || exit 1
     cd /build/libxi
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -78,7 +78,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxi && cd /build
 
     # xinerama
-    git clone --branch libXinerama-1.1.6 https://github.com/NoMercy-CI-Mirrors/libxinerama.git /build/libxinerama
+    fetch-source libxinerama-1.1.6 0c36a766f28590aa341e3641239d8598f465f6fd7df77d6459546b11b1c48eb3 /build/libxinerama || exit 1
     cd /build/libxinerama
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -92,7 +92,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxinerama && cd /build
 
     # xcursor
-    git clone --branch libXcursor-1.2.3 https://github.com/NoMercy-CI-Mirrors/libxcursor.git /build/libxcursor
+    fetch-source libxcursor-1.2.3 d05a0445892200b892edf3f0e578518270e6551e531d50960e61c186868825a1 /build/libxcursor || exit 1
     cd /build/libxcursor
     ./autogen.sh --prefix=${PREFIX} --enable-static --disable-shared --with-pic \
         --host=${CROSS_PREFIX%-} ${EXTRA_FLAGS}
@@ -106,7 +106,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libxcursor && cd /build
 
     # libsamplerate
-    git clone --branch 0.2.2 https://github.com/libsndfile/libsamplerate.git /build/libsamplerate
+    fetch-source libsamplerate-0.2.2 8c6d71614621351704f2a7bf6419f800de6fe3575d1e8ff5ea1cbf7faf745f8d /build/libsamplerate || exit 1
     mkdir -p /build/libsamplerate/build && cd /build/libsamplerate/build
     cmake -S .. -B . \
         ${CMAKE_COMMON_ARG} \
@@ -119,7 +119,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
     rm -rf /build/libsamplerate && cd /build
 
     # libpulse
-    git clone --branch v17.0 https://github.com/NoMercy-CI-Mirrors/pulseaudio.git /build/pulseaudio
+    fetch-source pulseaudio-17.0 0aa8d832af591053c607b6cb8a24d70dd2eaf1f19a670927770b466250b42632 /build/pulseaudio || exit 1
     cd /build/pulseaudio
     echo >src/utils/meson.build
     echo >src/pulsecore/sndfile-util.c
@@ -160,7 +160,7 @@ if [[ ${TARGET_OS} == "linux" && ${ARCH} == "x86_64" ]]; then
                 -DSDL_PULSEAUDIO_SHARED=OFF"
 else
     # libsamplerate
-    git clone --branch 0.2.2 https://github.com/libsndfile/libsamplerate.git /build/libsamplerate
+    fetch-source libsamplerate-0.2.2 8c6d71614621351704f2a7bf6419f800de6fe3575d1e8ff5ea1cbf7faf745f8d /build/libsamplerate || exit 1
     mkdir -p /build/libsamplerate/build && cd /build/libsamplerate/build
     cmake -S .. -B . \
         ${CMAKE_COMMON_ARG} \

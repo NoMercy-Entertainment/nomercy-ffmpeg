@@ -9,7 +9,7 @@ RUBBERBAND_VERSION=4.0.0
 RUBBERBAND_COMMIT=1d95888bec3ae0a17c0c4af791810d5a63f6bc35
 
 cd /build || exit 1
-retry git clone --depth 1 --branch "v${RUBBERBAND_VERSION}" https://github.com/breakfastquay/rubberband.git rubberband 2>&1 | log
+fetch-source rubberband-${RUBBERBAND_VERSION} 4eb83e873efa78cb59856ecd47095b0819687b916f2d7cdba56a4e2476e38d32 rubberband 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi

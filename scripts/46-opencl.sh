@@ -11,14 +11,14 @@ mkdir -p /build/OpenCL
 OPENCL_HEADERS_COMMIT=30bc20a8e90468e231d7c639805ae61ad1fefa4f
 OPENCL_LOADER_COMMIT=5192c84f8059e5f703e5452929b613f9487f6e4c
 
-git clone https://github.com/KhronosGroup/OpenCL-Headers.git /build/OpenCL/headers || exit 1
-git -C /build/OpenCL/headers checkout --quiet "${OPENCL_HEADERS_COMMIT}" || exit 1
+fetch-source opencl-headers-30bc20a8e904 5466af39afbedf5f0215c33d12dc438e12de053f69da2ca822cc37187bba7679 /build/OpenCL/headers || exit 1
+[ "$(git -C /build/OpenCL/headers rev-parse HEAD)" = "${OPENCL_HEADERS_COMMIT}" ] || exit 1
 
 mkdir -p ${PREFIX}/include/CL
 cp /build/OpenCL/headers/CL/* ${PREFIX}/include/CL/.
 
-git clone https://github.com/KhronosGroup/OpenCL-ICD-Loader.git /build/OpenCL/loader || exit 1
-git -C /build/OpenCL/loader checkout --quiet "${OPENCL_LOADER_COMMIT}" || exit 1
+fetch-source opencl-icd-loader-5192c84f8059 29e5aed0d0a21b58412796b7610a30998b6b38f7962c411506dde5e292bba61c /build/OpenCL/loader || exit 1
+[ "$(git -C /build/OpenCL/loader rev-parse HEAD)" = "${OPENCL_LOADER_COMMIT}" ] || exit 1
 
 cd /build/OpenCL/loader
 mkdir -p build && cd build

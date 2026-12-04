@@ -3,7 +3,7 @@
 SNAPPY_VERSION=1.3.1
 
 cd /build || exit 1
-retry git clone --depth 1 --branch "${SNAPPY_VERSION}" https://github.com/google/snappy.git snappy 2>&1 | log
+fetch-source snappy-${SNAPPY_VERSION} a6ff63bd20e58987bc813ec8c717dcbb0fc82afc261dfa3f4b0b7532fced2654 snappy 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi

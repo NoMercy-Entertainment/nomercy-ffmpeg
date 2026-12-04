@@ -1,20 +1,11 @@
 #!/bin/bash
 
-# code.videolan.org intermittently drops clones under repeated CI-style load;
-# retry with backoff instead of failing the whole build
-clone_retry() {
-    local branch=$1 url=$2 dest=$3 i
-    for i in 1 2 3 4 5; do
-        git clone --branch "${branch}" "${url}" "${dest}" && return 0
-        rm -rf "${dest}"
-        sleep $((i * 10))
-    done
-    return 1
-}
+# The three sources come from the organisation's sources mirror, each pinned
+# by its SHA-256 (fetch-source, defined in ffmpeg-base.dockerfile).
 
 #region libdvdcss
 # 1.5.0 removed autotools; 1.6.0 builds with Meson only, as libdvdnav below.
-clone_retry 1.6.0 https://github.com/NoMercy-CI-Mirrors/libdvdcss.git /build/libdvdcss || exit 1
+fetch-source libdvdcss-1.6.0 34d6f8226e17744a198c4a9d0e47cac627228a0ab2c2fea8a9ef0d0c8d177320 /build/libdvdcss || exit 1
 cd /build/libdvdcss
 
 meson setup build --prefix=${PREFIX} --libdir=lib --buildtype=release \
@@ -44,7 +35,7 @@ rm -rf /build/libdvdcss && cd /build
 #region libdvdread
 # 7.0.0 removed autotools; 7.1.1 builds with Meson only. FFmpeg 9.1 asks for
 # dvdread >= 6.1.1, and libdvdnav 7.0.0 for >= 6.0.0.
-clone_retry 7.1.1 https://github.com/NoMercy-CI-Mirrors/libdvdread.git /build/libdvdread || exit 1
+fetch-source libdvdread-7.1.1 9f225be8e71dad49a6ddbadc8bc0cb1df97088880af129d0f1b665d4a9dafe16 /build/libdvdread || exit 1
 cd /build/libdvdread
 
 # --wrap-mode=nodownload: dvdcss must be the one built above.
@@ -72,7 +63,7 @@ rm -rf /build/libdvdread && cd /build
 # dvdnav_describe_title_chapters, which FFmpeg's dvdvideo demuxer calls). It
 # builds with Meson only: 7.0.0 removed autotools. Its API is 6.1.1's plus
 # additions, and it takes libdvdread from 6.0.0 on.
-clone_retry 7.0.0 https://github.com/NoMercy-CI-Mirrors/libdvdnav.git /build/libdvdnav || exit 1
+fetch-source libdvdnav-7.0.0 e85119a448d53d121b82dbaae3c20677a196b766c65be3b2296b14fc17a75b6d /build/libdvdnav || exit 1
 cd /build/libdvdnav
 
 # --wrap-mode=nodownload: dvdread must be the one built above, never a

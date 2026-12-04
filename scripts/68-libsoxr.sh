@@ -8,7 +8,7 @@ SOXR_VERSION=0.1.3
 SOXR_COMMIT=945b592b70470e29f917f4de89b4281fbbd540c0
 
 cd /build || exit 1
-retry git clone --depth 1 --branch "${SOXR_VERSION}" https://github.com/chirlu/soxr.git soxr 2>&1 | log
+fetch-source soxr-${SOXR_VERSION} 383f5d2e0aec830530a3add1c650c4d2a6537b04e091ece29996b1df9f3846ec soxr 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi

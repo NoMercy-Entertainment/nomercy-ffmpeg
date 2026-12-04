@@ -70,7 +70,7 @@ ENV OSX_FRAMEWORKS=${SDK_PATH}/System/Library/Frameworks
 
 RUN echo "------------------------------------------------------" \
     && echo "🔧 Start building macOS SDK" \
-    && git clone https://github.com/tpoechtrager/osxcross.git /build/osxcross >/dev/null 2>&1 && cd /build/osxcross \
+    && fetch-source osxcross-ce3a5af97ea1 e011ae57a94b7f36569f7e3f4adf57d2f16b593cc94b6e434784519d5643dfea /build/osxcross && cd /build/osxcross \
     && wget -nc https://github.com/joseluisq/macosx-sdks/releases/download/${SDK_VERSION}/MacOSX${SDK_VERSION}.sdk.tar.xz >/dev/null 2>&1 \
     && mv MacOSX${SDK_VERSION}.sdk.tar.xz tarballs/MacOSX${SDK_VERSION}.sdk.tar.xz \
     && UNATTENDED=1 SDK_VERSION=${SDK_VERSION} OSX_VERSION_MIN=${MACOSX_DEPLOYMENT_TARGET%.0} MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET} TARGET_DIR=${PREFIX}/osxcross ./build.sh >/dev/null 2>&1 \

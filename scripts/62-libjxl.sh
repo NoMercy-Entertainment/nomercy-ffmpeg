@@ -3,15 +3,18 @@
 LIBJXL_VERSION=0.13.0
 
 cd /build || exit 1
-retry git clone --depth 1 --branch "v${LIBJXL_VERSION}" https://github.com/libjxl/libjxl.git libjxl 2>&1 | log
+# The source holds the three submodules this build needs: third_party/highway,
+# third_party/brotli and third_party/skcms.
+fetch-source libjxl-${LIBJXL_VERSION} f1dbe291d60c022dad0f37e0dfbfd8ac53b240ea42405935f92712a16a6a653f libjxl 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi
-retry git -C libjxl submodule update --init --depth 1 \
-    third_party/highway third_party/brotli third_party/skcms 2>&1 | log -a
-if [ ${PIPESTATUS[0]} -ne 0 ]; then
-    exit 1
-fi
+for jxl_dep in highway brotli skcms; do
+    if [ -z "$(ls -A "libjxl/third_party/${jxl_dep}" 2>/dev/null)" ]; then
+        log "libjxl: third_party/${jxl_dep} is missing from the source"
+        exit 1
+    fi
+done
 
 # Keep each compiler flag string in ONE CMake argument. Splitting this as a
 # shell string loses the assembler option when CFLAGS contains spaces.

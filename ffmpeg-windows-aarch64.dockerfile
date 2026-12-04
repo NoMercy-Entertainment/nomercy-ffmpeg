@@ -80,9 +80,9 @@ ENV LLVM_MINGW_DIR=/opt/llvm-mingw
 RUN echo "------------------------------------------------------" \
     && echo "🔧 Start downloading llvm-mingw ${LLVM_MINGW_VERSION} (Windows-on-ARM toolchain)" \
     && TARBALL="llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-x86_64.tar.xz" \
-    && curl -fsSL --retry 5 --retry-delay 5 -o /tmp/llvm-mingw.tar.xz \
+    && fetch-pinned /tmp/llvm-mingw.tar.xz ${LLVM_MINGW_SHA256} \
+        "https://github.com/NoMercy-CI-Mirrors/sources/releases/download/llvm-mingw-${LLVM_MINGW_VERSION}/${TARBALL}" \
         "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/${TARBALL}" \
-    && echo "${LLVM_MINGW_SHA256}  /tmp/llvm-mingw.tar.xz" | sha256sum -c - \
     && mkdir -p ${LLVM_MINGW_DIR} \
     && tar -xJf /tmp/llvm-mingw.tar.xz -C ${LLVM_MINGW_DIR} --strip-components=1 \
     && rm -f /tmp/llvm-mingw.tar.xz \

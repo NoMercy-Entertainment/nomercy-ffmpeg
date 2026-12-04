@@ -3,7 +3,7 @@
 OPENAPV_VERSION=1.1.3.0
 
 cd /build || exit 1
-retry git clone --depth 1 --branch "v${OPENAPV_VERSION}" https://github.com/AcademySoftwareFoundation/openapv.git openapv 2>&1 | log
+fetch-source openapv-${OPENAPV_VERSION} 0b4f71b6a9662fa737df2fd84ffdb1ec45ca69a20552f815dd2e5a99887dcae1 openapv 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
 fi

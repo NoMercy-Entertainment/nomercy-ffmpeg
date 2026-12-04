@@ -35,13 +35,10 @@ build_libffi() {
     rm -rf libffi libffi-${LIBFFI_VERSION}
     
     # Use tarball release which includes pre-generated configure script
-    wget -O libffi.tar.gz https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz >/dev/null 2>&1
-    if [ $? -ne 0 ]; then
-        log "libffi download failed"
-        return 1
-    fi
-    if ! echo "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92  libffi.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
-        log "libffi ${LIBFFI_VERSION}: the tarball is not the pinned one (SHA-256 mismatch)"
+    if ! fetch-pinned libffi.tar.gz a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92 \
+        https://github.com/NoMercy-CI-Mirrors/sources/releases/download/libffi-${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz \
+        https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz; then
+        log "libffi ${LIBFFI_VERSION}: no source served the pinned tarball"
         return 1
     fi
     
@@ -91,21 +88,18 @@ build_pcre2() {
     # "Neither directory '..' nor directory None contain a build file
     # meson.build" instead of naming the download.
     if [[ ! -d pcre2 ]]; then
-        retry git clone --branch pcre2-${PCRE2_VERSION} --depth 1 https://github.com/PCRE2Project/pcre2.git pcre2 || {
-            log "pcre2: clone failed after retries"
+        fetch-source pcre2-${PCRE2_VERSION}-darwin b6cb4b37a9184202dc365eea3b3f73a1d0e80b8539086450d705d93a7881b08d pcre2 || {
+            log "pcre2: fetching the source failed"
             exit 1
         }
     fi
     cd pcre2
     # The JIT this build enables (PCRE2_SUPPORT_JIT=ON) is sljit, a git
     # submodule since pcre2 10.45: a plain clone has an empty deps/sljit and
-    # pcre2_jit_compile.c stops at its #include of sljitLir.c.
-    retry git submodule update --init --depth 1 deps/sljit || {
-        log "pcre2: fetching the sljit submodule failed after retries"
-        exit 1
-    }
+    # pcre2_jit_compile.c stops at its #include of sljitLir.c. The source
+    # from the mirror holds the submodule.
     if [[ ! -f deps/sljit/sljit_src/sljitLir.c ]]; then
-        log "pcre2: deps/sljit/sljit_src/sljitLir.c is missing after the submodule update"
+        log "pcre2: deps/sljit/sljit_src/sljitLir.c is missing from the source"
         exit 1
     fi
     
@@ -156,8 +150,8 @@ build_glib2() {
     
     cd /build
     if [[ ! -d glib ]]; then
-        retry git clone --branch ${GLIB_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/glib.git glib || {
-            log "glib: clone failed after retries"
+        fetch-source glib-${GLIB_VERSION}-darwin 98dec6f63c37570b830ec1bb724819b4a1fe766b05f4303b1f34119de962ae77 glib || {
+            log "glib: fetching the source failed"
             exit 1
         }
     fi
@@ -275,8 +269,8 @@ build_pixman() {
     
     cd /build
     if [[ ! -d pixman ]]; then
-        retry git clone --branch pixman-${PIXMAN_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/pixman.git pixman || {
-            log "pixman: clone failed after retries"
+        fetch-source pixman-${PIXMAN_VERSION}-darwin 50bf977a728d5555230635675e30cbb7d80adcab89544546c681fb70323b7053 pixman || {
+            log "pixman: fetching the source failed"
             exit 1
         }
     fi
@@ -333,8 +327,8 @@ build_cairo() {
     
     cd /build
     if [[ ! -d cairo ]]; then
-        retry git clone --branch ${CAIRO_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/cairo.git cairo || {
-            log "cairo: clone failed after retries"
+        fetch-source cairo-${CAIRO_VERSION}-darwin 212f19e0e6d9fff54f12726936edde3936344bacb54556228aa1a5aca14fe3df cairo || {
+            log "cairo: fetching the source failed"
             exit 1
         }
     fi
@@ -426,8 +420,8 @@ build_pango() {
     
     cd /build
     if [[ ! -d pango ]]; then
-        retry git clone --branch ${PANGO_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/pango.git pango || {
-            log "pango: clone failed after retries"
+        fetch-source pango-${PANGO_VERSION}-darwin d819eae9edf5256b7150a7139fe1bc7ed5503d4e937de381fc7e0f8238b63c81 pango || {
+            log "pango: fetching the source failed"
             exit 1
         }
     fi
@@ -523,8 +517,8 @@ build_gdk_pixbuf() {
     
     cd /build
     if [[ ! -d gdk-pixbuf ]]; then
-        retry git clone --branch ${GDK_PIXBUF_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/gdk-pixbuf.git gdk-pixbuf || {
-            log "gdk-pixbuf: clone failed after retries"
+        fetch-source gdk-pixbuf-${GDK_PIXBUF_VERSION}-darwin 9c407533bffd631910237e2a31de20261f10d184e29791a82e12d6cb343cac94 gdk-pixbuf || {
+            log "gdk-pixbuf: fetching the source failed"
             exit 1
         }
     fi
@@ -617,8 +611,8 @@ build_librsvg() {
     
     cd /build
     if [[ ! -d librsvg ]]; then
-        retry git clone --branch ${LIBRSVG_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/librsvg.git librsvg || {
-            log "librsvg: clone failed after retries"
+        fetch-source librsvg-${LIBRSVG_VERSION}-darwin 04bac9c7d938cbcf56b20a4d6ddf1fbb0da8c2b28ae087ef4ed24f3da1cf7669 librsvg || {
+            log "librsvg: fetching the source failed"
             exit 1
         }
     fi

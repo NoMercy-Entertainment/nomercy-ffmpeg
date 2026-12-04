@@ -40,7 +40,7 @@ fi
 rm -f /ffmpeg_build.log
 touch /ffmpeg_build.log
 
-git clone --branch v0.3.34 https://github.com/OpenMathLib/OpenBLAS /build/OpenBLAS
+fetch-source openblas-0.3.34 86a54975024ad77cd40abfe17cb8ae7c4b43a28cba4f021f9d91cce49a1cc72d /build/OpenBLAS || exit 1
 cd /build/OpenBLAS
 
 # NUM_THREADS and BUFFERSIZE are memory settings, not speed settings.

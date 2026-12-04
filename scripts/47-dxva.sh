@@ -39,6 +39,7 @@ if ! d3d12_video_header_found; then
     d3d12_fetch() { # <file> <sha256>
         local file="$1" sum="$2" url
         for url in \
+            "https://github.com/NoMercy-CI-Mirrors/sources/releases/download/mingw-w64-headers-14.0.0/${file}" \
             "https://raw.githubusercontent.com/mingw-w64/mingw-w64/v14.0.0/mingw-w64-headers/include/${file}" \
             "https://sourceforge.net/p/mingw-w64/mingw-w64/ci/v14.0.0/tree/mingw-w64-headers/include/${file}?format=raw"; do
             rm -f "${d3d12_dir}/${file}"

@@ -47,7 +47,15 @@ echo "Cflags: -I\${includedir}" >>${PREFIX}/lib/pkgconfig/vulkan.pc
 
 # shaderc
 cd /build/shaderc
-./utils/git-sync-deps
+# The source from the mirror holds what ./utils/git-sync-deps fetches (seven
+# more repositories, at the commits shaderc's DEPS file names), so no platform
+# build clones them again.
+for shaderc_dep in abseil_cpp effcee glslang googletest re2 spirv-headers spirv-tools; do
+    if [ ! -d "third_party/${shaderc_dep}/.git" ]; then
+        log "Error: shaderc's third_party/${shaderc_dep} is missing from the source"
+        exit 1
+    fi
+done
 find . -type f -name '*' -exec sed -i 's/-lshaderc_shared/-lshaderc_combined/' {} +
 mkdir -p build && cd build
 cmake -GNinja -S .. -B . \
@@ -114,7 +122,14 @@ rm -rf /build/spirv-cross
 
 # libplacebo
 cd /build/libplacebo
-git submodule update --init --recursive
+# The source from the mirror holds the submodules (git submodule update
+# --init --recursive was run when it was made).
+for placebo_dep in 3rdparty/glad 3rdparty/jinja 3rdparty/markupsafe 3rdparty/Vulkan-Headers 3rdparty/fast_float; do
+    if [ -z "$(ls -A "${placebo_dep}" 2>/dev/null)" ]; then
+        log "Error: libplacebo's ${placebo_dep} is missing from the source"
+        exit 1
+    fi
+done
 sed -i 's/DPL_EXPORT/DPL_STATIC/' src/meson.build
 find . -type f -name '*' -exec sed -i 's/-lshaderc_shared/-lshaderc_combined/' {} +
 mkdir -p build && cd build

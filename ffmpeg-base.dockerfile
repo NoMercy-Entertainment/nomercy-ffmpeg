@@ -168,16 +168,13 @@ RUN \
     && git config --global user.email "builder@nomercy.tv" \
     && git config --global user.name "Builder" \
     && git config --global advice.detachedHead false \
-    # Every download below runs through this. The image makes ~70 unauthenticated
-    # fetches, about sixty of them git clones from GitHub, and GitHub throttles a
-    # burst that size: the refusal lands late in the chain and looks like a
-    # missing repository ("could not read Username for 'https://github.com'").
-    # freetype, libsrt, leptonica and spirv-cross each failed a build that way.
-    # Five attempts, pausing 30, 60, 90 then 120 seconds, because a throttle
-    # outlasts a shorter wait. Output is captured rather than discarded, so a
-    # good build stays quiet and a failing one prints what the server actually
-    # said; the old `>/dev/null 2>&1` on every download is precisely why a
-    # throttled clone was indistinguishable from a deleted tag.
+    # retry <command>: five attempts, pausing 30, 60, 90 then 120 seconds.
+    # Output is captured rather than discarded, so a good build stays quiet
+    # and a failing one prints what the server actually said. It was written
+    # when this image made about sixty git clones from GitHub and GitHub
+    # throttled the burst; the sources now come as files from the sources
+    # mirror (fetch-source and fetch-pinned below), and the few plain
+    # downloads that are left still run through this.
     && printf '%s\n' \
         '#!/bin/sh' \
         'n=1' \
@@ -225,6 +222,32 @@ RUN printf '%s\n' \
         > /usr/local/bin/fetch-pinned \
     && chmod +x /usr/local/bin/fetch-pinned
 
+# fetch-source <release> <sha256> <directory>: one source of the build, from
+# the organisation's own copy (github.com/NoMercy-CI-Mirrors/sources, one
+# release per source). The release holds <release>.tar.gz: the directory that
+# `git clone` of that version gave, .git included, with the submodules the
+# build needs. It is unpacked into <directory> only if it is the exact file
+# pinned by the SHA-256.
+#
+# Every source used to be a clone from GitHub, about sixty for this image and
+# more in each platform build. GitHub refuses a burst of that size from one
+# address ("could not read Username for 'https://github.com'"), and on
+# 2026-12-04 it refused the runner for longer than five retries last. A
+# release file is one download and is not a git request.
+#
+# A version bump needs its file in the mirror first: tools/mirror-sources.
+RUN printf '%s\n' \
+        '#!/bin/sh' \
+        'rel="$1"; want="$2"; dir="$3"' \
+        'tmp="/tmp/${rel}.tar.gz"' \
+        'retry fetch-pinned "$tmp" "$want" "https://github.com/NoMercy-CI-Mirrors/sources/releases/download/${rel}/${rel}.tar.gz" || exit 1' \
+        'mkdir -p "$dir" && tar -xzf "$tmp" -C "$dir" --strip-components=1 --no-same-owner && rm -f "$tmp" && exit 0' \
+        'echo "fetch-source: cannot unpack ${rel} into ${dir}" >&2' \
+        'rm -f "$tmp"' \
+        'exit 1' \
+        > /usr/local/bin/fetch-source \
+    && chmod +x /usr/local/bin/fetch-source
+
 # Install meson >= 1.4.0 via pip (required for glib 2.86+)
 RUN \
     echo "------------------------------------------------------" \
@@ -262,7 +285,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libxml2" \
-    && retry git clone --branch ${libxml2_version} https://github.com/GNOME/libxml2.git libxml2 \
+    && fetch-source libxml2-${libxml2_version}-96498992efa4 a253a8c0888cbdbf9151c77a5d0526f48294e378f5bc35070927f89e5948bf5d libxml2 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -270,7 +293,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading zlib" \
-    && retry git clone --branch v${zlib_version} https://github.com/madler/zlib.git zlib \
+    && fetch-source zlib-${zlib_version} 42fcc52bc130e5a41ac48783bbf03b286dc3a8d21babb7eae5d80572f5e851f8 zlib \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -309,7 +332,9 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading fribidi" \
-    && retry wget https://github.com/fribidi/fribidi/releases/download/v${fribidi_version}/fribidi-${fribidi_version}.tar.xz \
+    && fetch-pinned fribidi-${fribidi_version}.tar.xz 1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f \
+        https://github.com/NoMercy-CI-Mirrors/sources/releases/download/fribidi-${fribidi_version}/fribidi-${fribidi_version}.tar.xz \
+        https://github.com/fribidi/fribidi/releases/download/v${fribidi_version}/fribidi-${fribidi_version}.tar.xz \
     && tar -xJf fribidi-${fribidi_version}.tar.xz >/dev/null 2>&1 && rm fribidi-${fribidi_version}.tar.xz && mv fribidi-${fribidi_version} fribidi \
     # && git clone --branch v${fribidi_version} https://github.com/fribidi/fribidi.git fribidi >/dev/null 2>&1 \
     && echo "✅ Download completed successfully" \
@@ -319,7 +344,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libogg" \
-    && retry git clone --branch v${libogg_version} https://github.com/xiph/ogg.git libogg \
+    && fetch-source libogg-${libogg_version} 8ee7f9dff7bae440a44422c1b65e4416a871089e375a282b8f42d0ccb078e9b1 libogg \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -354,7 +379,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading fontconfig" \
-    && retry git clone --branch ${fontconfig_version} https://github.com/NoMercy-CI-Mirrors/fontconfig.git fontconfig \
+    && fetch-source fontconfig-${fontconfig_version} 659200e6fc725d70a32889f0a7330bdfc8967c100e16c8446af1be10c201231e fontconfig \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -362,7 +387,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libpciaccess" \
-    && retry git clone --branch libpciaccess-${libpciaccess_version} https://github.com/NoMercy-CI-Mirrors/libpciaccess.git libpciaccess \
+    && fetch-source libpciaccess-${libpciaccess_version} 8490a29610d32abcbc74cde5049aec0201e73e5cf4b02837a8c667542db979d5 libpciaccess \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -370,7 +395,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading xcbproto" \
-    && retry git clone --branch xcb-proto-${xcbproto_version} https://github.com/NoMercy-CI-Mirrors/xcbproto.git xcbproto \
+    && fetch-source xcbproto-${xcbproto_version} d15686a1f2135352dcdbee5e64f236ec6cd06767195971df0b444ce414770800 xcbproto \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -378,7 +403,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading xproto" \
-    && retry git clone --branch xorgproto-${xorgproto_version} https://github.com/NoMercy-CI-Mirrors/xorgproto.git xproto \
+    && fetch-source xproto-${xorgproto_version} 0dde6f77e1e772c97023bf7189eb9a91242b8a4910627187f474958dbfc496ce xproto \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -386,7 +411,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading xtrans" \
-    && retry git clone --branch xtrans-${xtranx_version} https://github.com/NoMercy-CI-Mirrors/libxtrans.git libxtrans \
+    && fetch-source libxtrans-${xtranx_version} 222ce8bb3a1430962a4e9255f23ff777e5c75cb7f859902af338e4ab3ad908a9 libxtrans \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -394,7 +419,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libxcb" \
-    && retry git clone --branch libxcb-${libxcb_version} https://github.com/NoMercy-CI-Mirrors/libxcb.git libxcb \
+    && fetch-source libxcb-${libxcb_version} a7db0a2266a11f68dae16149905c8af618fc7ad7e582ab5a598237d93a2cf52c libxcb \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -402,7 +427,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libx11" \
-    && retry git clone --branch libX11-${libx11_version} https://github.com/NoMercy-CI-Mirrors/libx11.git libx11 \
+    && fetch-source libx11-${libx11_version} 2faa5824602d27c6187bd0f00fad0821d82ba0cb9551af5a73cd7e98a1b11b3d libx11 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -410,7 +435,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libxfixes" \
-    && retry git clone --branch libXfixes-${libXfixed_version} https://github.com/NoMercy-CI-Mirrors/libxfixes.git /build/libxfixes \
+    && fetch-source libxfixes-${libXfixed_version} d7e2ecbe4a6b3574d5060079824d13ca96eb76bc0d095a28f42a8511d1f300cd /build/libxfixes \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -418,7 +443,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libdrm" \
-    && retry git clone --branch libdrm-${libdrm_version} https://github.com/NoMercy-CI-Mirrors/drm.git libdrm \
+    && fetch-source libdrm-${libdrm_version} 191c8a964a7c695c775abf074f9dfee3631f89345073265de6b1bbcc9e554944 libdrm \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -426,7 +451,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading harfbuzz" \
-    && retry git clone --branch ${harfbuzz_version} https://github.com/harfbuzz/harfbuzz.git harfbuzz \
+    && fetch-source harfbuzz-${harfbuzz_version} 838748cd1304ed506440d087c13849d2ad941fcfdf79453e14f1e80d8adfe5a6 harfbuzz \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -434,7 +459,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading vulkan-headers" \
-    && retry git clone --branch v${vulkan_headers_version} https://github.com/KhronosGroup/Vulkan-Headers.git vulkan-headers \
+    && fetch-source vulkan-headers-${vulkan_headers_version} 52f17fcae9f1db668bd45318e10c59c181365809da8d8cc7cca67381ffa81885 vulkan-headers \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -442,7 +467,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libudfread" \
-    && retry git clone --branch ${libudfread_version} https://github.com/NoMercy-CI-Mirrors/libudfread.git libudfread \
+    && fetch-source libudfread-${libudfread_version} cbc652926ce24a86b4ecebf94cc518271cf43fe9b42d8d36c3c91fd452f43e7c libudfread \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -450,7 +475,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libvorbis" \
-    && retry git clone --branch v${libvorbis_version} https://github.com/xiph/vorbis.git libvorbis \
+    && fetch-source libvorbis-${libvorbis_version} ecb146ff5cac2fbbc78ee0d1af4e037598cee78cbae977595ec057e4c0399751 libvorbis \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -458,7 +483,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libvmaf" \
-    && retry git clone --branch v${libvmaf_version} https://github.com/Netflix/vmaf.git libvmaf \
+    && fetch-source libvmaf-${libvmaf_version} e2a3405eefeb3eb21fcede67233463b65fb16349b4c6139b2750a63d8b957c9d libvmaf \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -466,7 +491,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading avisynth" \
-    && retry git clone --branch v${avisynth_version} https://github.com/AviSynth/AviSynthPlus.git avisynth \
+    && fetch-source avisynth-${avisynth_version} a41ef14ed43deb311f93b7fd86c5acc91a1c1039cec94ebfca6309087dc11264 avisynth \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -474,7 +499,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading chromaprint" \
-    && retry git clone --branch v${chromaprint_version} https://github.com/acoustid/chromaprint.git chromaprint \
+    && fetch-source chromaprint-${chromaprint_version} 53dd0e6bf8e87b58248925ea1404a7622a65abf5024d8abca70d8f7487f0ebdd chromaprint \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -482,7 +507,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading shaderc" \
-    && retry git clone --branch v${shaderc_version} https://github.com/google/shaderc.git shaderc \
+    && fetch-source shaderc-${shaderc_version} a5700c2e2361ba7a55ef5212b938576c30cd2d92c66f65e6f5c3e6e655c7eca1 shaderc \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -490,7 +515,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libass" \
-    && retry git clone --branch ${libass_version} https://github.com/libass/libass.git libass \
+    && fetch-source libass-${libass_version} 259ee327ca28e6bd8bd6bf483a8388aedd597e5419b8c824eeb710a3ac1bb414 libass \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -498,7 +523,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libva" \
-    && retry git clone --branch ${libva_version} https://github.com/intel/libva.git libva \
+    && fetch-source libva-${libva_version} e0b7a20f9f5db4f78eeedc2c79a67166e0a5c2795b213d5a2d8d50b461ab1f24 libva \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -506,7 +531,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libgpg-error" \
-    && retry git clone --branch libgpg-error-${libgpg_error_version} https://github.com/gpg/libgpg-error.git libgpg-error \
+    && fetch-source libgpg-error-${libgpg_error_version} 6a7dac1f80990732ef2150eadfd72b55f63420ac4307493b79b8f39641912726 libgpg-error \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -514,7 +539,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libgcrypt" \
-    && retry git clone --branch libgcrypt-${libgcrypt_version} https://github.com/gpg/libgcrypt.git libgcrypt \
+    && fetch-source libgcrypt-${libgcrypt_version} 1723e3929c042d7ab2f99c24a3a6f5efee0cc52532fe8f6fe1b92ebf17d65b6e libgcrypt \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -522,7 +547,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libbdplus" \
-    && retry git clone --branch ${libbdplus_version} https://github.com/NoMercy-CI-Mirrors/libbdplus.git libbdplus \
+    && fetch-source libbdplus-${libbdplus_version} b6df2bfc82357c5918f7e1d87d12a26e6e70faa23fd82e19e355969e7060e22d libbdplus \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -530,7 +555,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libaacs" \
-    && retry git clone --branch ${libaacs_version} https://github.com/NoMercy-CI-Mirrors/libaacs.git libaacs \
+    && fetch-source libaacs-${libaacs_version} 79ddb23ef038716a7d55cc6e4c27058acbc03c31b0bb9c7f0f144dc310ea82ad libaacs \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -538,7 +563,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libbluray" \
-    && retry git clone --branch ${libbluray_version} https://github.com/NoMercy-CI-Mirrors/libbluray.git libbluray \
+    && fetch-source libbluray-${libbluray_version} d2169996f96f910c3009f8097eb0955e30b74a9f779a38da614ce26760c870bd libbluray \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -556,7 +581,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libcdio" \
-    && retry git clone --branch ${libcdio_version} https://github.com/libcdio/libcdio.git libcdio \
+    && fetch-source libcdio-${libcdio_version} fc55d74d924cec3d676eeabbb93e7f5a8b22046aef76e106cc6f16536bb57f01 libcdio \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -564,7 +589,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libcdio-paranoia" \
-    && retry git clone --branch release-10.2+${libcdio_paranoia_version} https://github.com/libcdio/libcdio-paranoia.git libcdio-paranoia \
+    && fetch-source libcdio-paranoia-10.2-${libcdio_paranoia_version} a5f41e77d05da0564b35bb8df89bd62fb93f568d7acb45d1fb386068f10178ae libcdio-paranoia \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -572,7 +597,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading dav1d" \
-    && retry git clone --branch ${dav1d_version} https://github.com/NoMercy-CI-Mirrors/dav1d.git libdav1d \
+    && fetch-source libdav1d-${dav1d_version} 7a8735ae171312e33962d5413f2f4a925467146838bf762f5b639942e69ab21a libdav1d \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -580,7 +605,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading davs2" \
-    && retry git clone --branch ${davs2_version} https://github.com/pkuvcl/davs2.git libdavs2 \
+    && fetch-source libdavs2-${davs2_version} 160542a9f84e18a0321e0cd6829d0955225ab1e7034fc3e0fd27dadf3e604dff libdavs2 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -588,7 +613,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading rav1e" \
-    && retry git clone --branch v${rav1e_version} https://github.com/xiph/rav1e.git librav1e \
+    && fetch-source librav1e-${rav1e_version} e08663514f3ac79b35b9aafeede380ae963f37c442ee389e2b5f2168177ec697 librav1e \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -596,7 +621,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libsrt" \
-    && retry git clone --branch v${libsrt_version} https://github.com/Haivision/srt.git libsrt \
+    && fetch-source libsrt-${libsrt_version} bb3c6308ffccbe651a26cec714c86ecef0a17e587dc4af83b8f69d0bca2d901e libsrt \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -604,7 +629,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading twolame" \
-    && retry git clone --branch ${twolame_version} https://github.com/njh/twolame.git twolame \
+    && fetch-source twolame-${twolame_version} 036a87e3ba14e06790eee1036be427bc294839c53dfe3090ca474e54390b4d10 twolame \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -623,7 +648,9 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading fdk-aac" \
-    && retry wget -O fdk-aac.tar.gz https://github.com/mstorsjo/fdk-aac/archive/v${fdk_aac_version}.tar.gz \
+    && fetch-pinned fdk-aac.tar.gz 8538ea8f0f9915e460c106a13e1866a9e13c7ee48c1b67d0b2cf7b4e8159bd1a \
+        https://github.com/NoMercy-CI-Mirrors/sources/releases/download/fdk-aac-${fdk_aac_version}/fdk-aac-${fdk_aac_version}.tar.gz \
+        https://github.com/mstorsjo/fdk-aac/archive/v${fdk_aac_version}.tar.gz \
     && tar -xzf fdk-aac.tar.gz >/dev/null 2>&1 && rm fdk-aac.tar.gz && mv fdk-aac-* fdk-aac \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
@@ -632,7 +659,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading opus" \
-    && retry git clone --branch v${opus_version} https://github.com/xiph/opus.git opus \
+    && fetch-source opus-${opus_version} 707a7ed226726c77a5331feda89d5e39fe43c9955cec1147a9e7703cc35a35d7 opus \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -640,7 +667,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libaom" \
-    && retry git clone --branch v${libaom_version} https://github.com/NoMercy-CI-Mirrors/aom.git libaom \
+    && fetch-source libaom-${libaom_version} c444f50600444bdb41a1c3f8dba570d3ca8a51d042397148370f8412391930f5 libaom \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -648,7 +675,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libtheora" \
-    && retry git clone --branch v${libtheora_version} https://github.com/xiph/theora.git libtheora \
+    && fetch-source libtheora-${libtheora_version} 6253fb533d78f058b404e960207df3e0981ddbb1f06c94e8feb6d5b9fbd642f8 libtheora \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -656,7 +683,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libsvtav1" \
-    && retry git clone --branch v${libsvtav1_version} https://github.com/NoMercy-CI-Mirrors/SVT-AV1.git libsvtav1 \
+    && fetch-source libsvtav1-${libsvtav1_version} fd22f89d52528d361270b63ab415a05bcb2ebae7b990ec69911c0553aa73ed82 libsvtav1 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -664,7 +691,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libvpx" \
-    && retry git clone --branch v${libvpx_version} https://github.com/NoMercy-CI-Mirrors/libvpx.git libvpx \
+    && fetch-source libvpx-${libvpx_version} cbd66fdc459b056fee22526b8689d96d8823bd0b63c198e45430ea3b95e64a8e libvpx \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -672,7 +699,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading x264" \
-    && retry git clone --branch ${x264_version} https://github.com/NoMercy-CI-Mirrors/x264.git x264 \
+    && fetch-source x264-${x264_version}-b35605ace3dd c0302bebe128cc7c8db5b81918372e8192f7c6828e6a59689f5a8239885e5591 x264 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -680,7 +707,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading x265" \
-    && retry git clone --branch ${x265_version} https://github.com/NoMercy-CI-Mirrors/x265_git.git x265 \
+    && fetch-source x265-${x265_version} ad0786df9f8bb04db0a619a4dca63974ad5c3354d51ce218e2b228b17537b977 x265 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -688,7 +715,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading xavs2" \
-    && retry git clone --branch ${xavs2_version} https://github.com/pkuvcl/xavs2.git libxavs2 \
+    && fetch-source libxavs2-${xavs2_version} 4004c7808a0f999b70ff9aa412f6a3bb709187ae50ed1d30e42e1e226da53281 libxavs2 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -714,7 +741,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading openjpeg" \
-    && retry git clone --branch v${openjpeg_version} https://github.com/uclouvain/openjpeg.git openjpeg \
+    && fetch-source openjpeg-${openjpeg_version} 30d31b3b720c95887b02a87591a39e96af59ee34619862ea23ea75467f30a218 openjpeg \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------" \
     && echo "------------------------------------------------------" \
@@ -728,7 +755,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading zimg" \
-    && retry git clone --branch release-${zimg_version} https://github.com/sekrit-twc/zimg.git zimg \
+    && fetch-source zimg-${zimg_version} 52e5768af0f8d8e78e5f4f2a59e16f9459df3da7fb19e45e84e2eb4ae60fc8a6 zimg \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -736,7 +763,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading frei0r" \
-    && retry git clone --branch v${frei0r_version} https://github.com/dyne/frei0r.git frei0r \
+    && fetch-source frei0r-${frei0r_version} e024b4f7bab2bb168f60fe466e18086b8e18b2b609ef46e3433bdba490f9bd85 frei0r \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -744,7 +771,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libvpl" \
-    && retry git clone --branch v${libvpl_version} https://github.com/intel/libvpl.git libvpl \
+    && fetch-source libvpl-${libvpl_version} f6ebaca085ff29a389407858e4160a31720e007fb3956c96344672f99f346487 libvpl \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -752,7 +779,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading amf" \
-    && retry git clone --branch v${amf_version} https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git amf \
+    && fetch-source amf-${amf_version} d9bee7958216cfed7b108d89dcb12181df2d3cf03c2ce3a77d161bf897284de0 amf \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -760,7 +787,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading ffnvcodec" \
-    && retry git clone --branch n${nvcodec_version} https://github.com/FFmpeg/nv-codec-headers.git ffnvcodec \
+    && fetch-source ffnvcodec-${nvcodec_version} 45355cd475c55a8cb23d858fdddccf03fee616d9e260f1296924f8994537cb1c ffnvcodec \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -792,7 +819,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libjpeg-turbo" \
-    && retry git clone --branch 3.2.1 https://github.com/libjpeg-turbo/libjpeg-turbo.git /build/libjpeg-turbo \
+    && fetch-source libjpeg-turbo-3.2.1 cb507bf7a519a1503bb0e3b6d7258409c05b7b2513eb4a4f15e41a502c064f72 /build/libjpeg-turbo \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -800,7 +827,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libtiff" \
-    && retry git clone --branch v4.7.2 https://github.com/NoMercy-CI-Mirrors/libtiff.git /build/libtiff \
+    && fetch-source libtiff-4.7.2 17fa5f4ac0141a1c988623f92329e0cede65899206a82ba6cd64a44ddb2b78eb /build/libtiff \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -808,7 +835,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading leptonica" \
-    && retry git clone --branch ${leptonica_version} https://github.com/DanBloomberg/leptonica.git leptonica \
+    && fetch-source leptonica-${leptonica_version} 335db0cb5b1571696ea9c2d91f6a7b2c8f32b3c23bf413ebd6eb39b2972cd198 leptonica \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -816,7 +843,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading libtesseract" \
-    && retry git clone --branch ${libtesseract_version} https://github.com/tesseract-ocr/tesseract.git libtesseract \
+    && fetch-source libtesseract-${libtesseract_version} c44fb0f88c0a4e0e6f70b6b415bb47f0442ccc8b9c99248038267f18602a49ff libtesseract \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -824,7 +851,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading SDL2" \
-    && retry git clone --branch release-${sdl2_version} https://github.com/libsdl-org/SDL.git sdl2 \
+    && fetch-source sdl2-${sdl2_version} a027cd2738dbb70b4d0f090fcadf649ed222dcdb0ad4c7df69d8b1879b45fe04 sdl2 \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -832,8 +859,8 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading spirv-cross" \
-    && retry git clone https://github.com/KhronosGroup/SPIRV-Cross.git spirv-cross \
-    && cd spirv-cross && git checkout ${spirv_cross_checkout} >/dev/null 2>&1 && cd .. \
+    && fetch-source spirv-cross-f11ba9f0b21b 255152fba7df8210b5740893acc0cf1f867c438da1cdcc8ae0ab08c5d174a240 spirv-cross \
+    && test "$(git -C spirv-cross rev-parse HEAD)" = "${spirv_cross_checkout}" \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -845,9 +872,9 @@ RUN \
     # declared and never read, so every build took whatever `release` held that
     # day. On 2026-10-04 that branch and tag v7.360.1 point at the same commit
     # (cee9b076f2c6), so this changes nothing today and freezes it from here.
-    # A detached HEAD is fine: 45-vulkan.sh only runs `git submodule update
-    # --init --recursive`, which works from one, and never names the branch.
-    && retry git clone --branch v${libplacebo_version} https://github.com/NoMercy-CI-Mirrors/libplacebo.git libplacebo \
+    # The source holds the submodules (git submodule update --init
+    # --recursive, which 45-vulkan.sh used to run in every platform build).
+    && fetch-source libplacebo-${libplacebo_version} 23bb96303d75905be6d67983e0bd1a0f54b70cf97a68afd8bf863f51a987ca95 libplacebo \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 

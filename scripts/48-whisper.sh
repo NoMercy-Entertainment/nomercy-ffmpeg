@@ -8,11 +8,11 @@ touch /ffmpeg_build.log
 mkdir -p /build/whisper
 cd /build/whisper
 
-# retry: GitHub answers an anonymous clone with an authentication prompt now
-# and then, and without a check the first thing to fail was a grep further
-# down, with a message about something else.
-retry git clone --branch v${whisper_version} https://github.com/ggml-org/whisper.cpp.git . \
-    || { log "Error: cloning whisper.cpp v${whisper_version} failed"; exit 1; }
+# From the organisation's sources mirror, pinned by its SHA-256. Without the
+# check the first thing to fail was a grep further down, with a message about
+# something else.
+fetch-source whisper.cpp-${whisper_version} 7d180f0a20b085de4a39394441c8dee10bc68df648240576e424106f92b9fdea . \
+    || { log "Error: fetching whisper.cpp v${whisper_version} failed"; exit 1; }
 
 rm -rf build
 

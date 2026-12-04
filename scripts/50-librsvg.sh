@@ -25,7 +25,7 @@ cd /build
 # Download pcre2 source code
 if [ ! -d "/build/pcre2" ]; then
 	echo "Downloading pcre2..."
-	git clone --branch pcre2-${LIBPCRE2_VERSION} https://github.com/PCRE2Project/pcre2.git pcre2 >/dev/null 2>&1
+	fetch-source pcre2-${LIBPCRE2_VERSION} c957836f27db18fabdf0b9179f181407cfb955808c3d4f32c8e5e3b6a3ddd5af pcre2 || exit 1
 fi
 
 cd /build/pcre2
@@ -148,8 +148,9 @@ if [ ${TARGET_OS} == "windows" ]; then
 	# not built anywhere else in the Windows pipeline, so provide it here, before
 	# cairo, so the subproject both compiles and links it.
 	cd /build
-	wget -O expat.tar.gz https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz || exit 1
-	echo "b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f  expat.tar.gz" | sha256sum -c - || exit 1
+	fetch-pinned expat.tar.gz b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f \
+		https://github.com/NoMercy-CI-Mirrors/sources/releases/download/expat-2.11.0/expat-2.11.0.tar.gz \
+		https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz || exit 1
 	tar -xzf expat.tar.gz && rm expat.tar.gz && mv expat-2.11.0 expat
 	cd expat
 	# CVE-2026-137992: the fix is on expat's master and in no release (2.11.0
@@ -199,7 +200,7 @@ cd /build
 # Download pixman source code
 if [ ! -d "/build/pixman" ]; then
 	echo "Downloading pixman..."
-	git clone --branch pixman-${LIBPIXMAN_VERSION} https://github.com/NoMercy-CI-Mirrors/pixman.git pixman >/dev/null 2>&1
+	fetch-source pixman-${LIBPIXMAN_VERSION} a69fe612f71e1d1af2d87b04b09a3ff4490706ec7e67e69bbef6b8f7baf45877 pixman || exit 1
 fi
 
 cd /build/pixman
@@ -246,8 +247,9 @@ rm -rf /build/pixman
 # pkg-config; the check after glib's configure makes sure it did.
 cd /build
 rm -rf libffi
-wget -O libffi.tar.gz https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz || exit 1
-echo "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92  libffi.tar.gz" | sha256sum -c - || exit 1
+fetch-pinned libffi.tar.gz a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92 \
+	https://github.com/NoMercy-CI-Mirrors/sources/releases/download/libffi-${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz \
+	https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz || exit 1
 tar -xzf libffi.tar.gz && rm libffi.tar.gz && mv libffi-${LIBFFI_VERSION} libffi
 cd libffi
 
@@ -286,13 +288,12 @@ cd /build
 # Download glib
 if [ ! -d "/build/glib" ]; then
 	echo "Downloading glib..."
-	git clone --branch ${LIBGLIB_VERSION} --depth 1 https://github.com/NoMercy-CI-Mirrors/glib.git /build/glib
-	# Pre-clone gvdb subproject — meson wrap-git fails inside Docker
-	if [ -f "/build/glib/subprojects/gvdb.wrap" ] && [ ! -d "/build/glib/subprojects/gvdb" ]; then
-		gvdb_url=$(grep 'url=' /build/glib/subprojects/gvdb.wrap | head -1 | cut -d= -f2)
-		gvdb_rev=$(grep 'revision=' /build/glib/subprojects/gvdb.wrap | head -1 | cut -d= -f2)
-		git clone "${gvdb_url}" /build/glib/subprojects/gvdb
-		cd /build/glib/subprojects/gvdb && git checkout "${gvdb_rev}" 2>/dev/null
+	fetch-source glib-${LIBGLIB_VERSION} 80e79c7104bc00bc615c06978134891ac24fd6be6cc6c655639794afc7d3ecaf /build/glib || exit 1
+	# The source holds the gvdb subproject at the revision glib's gvdb.wrap
+	# names (meson wrap-git fails inside Docker, so it was cloned here before).
+	if [ ! -f "/build/glib/subprojects/gvdb/meson.build" ]; then
+		log "glib ${LIBGLIB_VERSION}: subprojects/gvdb is missing from the source"
+		exit 1
 	fi
 fi
 
@@ -435,7 +436,7 @@ cd /build
 
 if [ ! -d "/build/cairo" ]; then
 	echo "Downloading cairo..." > /ffmpeg_build.log
-	git clone --branch ${LIBCAIRO_VERSION} https://github.com/NoMercy-CI-Mirrors/cairo.git cairo >/dev/null 2>&1
+	fetch-source cairo-${LIBCAIRO_VERSION} 743eb4baad847e4590c87c904f105e7102bc27379aaea1f8d3f70f2572bff38d cairo || exit 1
 fi
 
 cd /build/cairo
@@ -538,7 +539,7 @@ if [[ ${TARGET_OS} != "darwin" ]]; then
 
 	if [ ! -d "/build/gdk-pixbuf" ]; then
 		echo "Downloading gdk-pixbuf..."
-		git clone --branch ${LIBGDKPIXBUF_VERSION} https://github.com/NoMercy-CI-Mirrors/gdk-pixbuf.git gdk-pixbuf >/dev/null 2>&1
+		fetch-source gdk-pixbuf-${LIBGDKPIXBUF_VERSION} 4000b5ddda59711b452a7ebc00e085783292571b4fc11376d96f207c1cb9afc2 gdk-pixbuf || exit 1
 	fi
 
 	cd /build/gdk-pixbuf
@@ -596,7 +597,7 @@ cd /build
 
 if [ ! -d "/build/pango" ]; then
 	echo "Downloading pango..."
-	git clone --branch ${LIBPANGO_VERSION} https://github.com/NoMercy-CI-Mirrors/pango.git pango >/dev/null 2>&1
+	fetch-source pango-${LIBPANGO_VERSION} 1e18254b1e56004fbfbdf554aa01dfd0f9be8eb12c79bc32afc9034938027a15 pango || exit 1
 fi
 
 cd /build/pango
@@ -671,7 +672,7 @@ cd /build
 
 if [ ! -d "/build/librsvg" ]; then
 	echo "Downloading librsvg..."
-	git clone --branch ${LIBRSVG_VERSION} https://github.com/NoMercy-CI-Mirrors/librsvg.git librsvg >/dev/null 2>&1
+	fetch-source librsvg-${LIBRSVG_VERSION} 473d57d9d42ba691cfafe7e1b2562569de2b6014854dab2ffb94fd8e4aaf421e librsvg || exit 1
 fi
 
 cd /build/librsvg
