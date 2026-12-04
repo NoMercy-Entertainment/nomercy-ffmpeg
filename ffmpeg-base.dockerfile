@@ -330,13 +330,25 @@ RUN \
 # -35190, -107493, -124709 (11-17), -107494, -121482, -84784, -84785, -84786
 # (11-24), and the AES-SIV fix a35cd3a5 (CVE-2026-120666). The tag is checked
 # against the commit it had when it was taken, so the image holds exactly it.
+#
+# The submodules are sixteen more clones from GitHub in one burst. They go
+# through the retry helper like every other download: the first CI build of
+# this step failed twice, about 50 seconds in, with nothing in the log. This
+# was the one fetch left with its output discarded and no second attempt. The
+# same commands pass with the same git (2.43) on another machine. A failing
+# step now prints what the server said, and a tag that moved prints where it
+# points.
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading openssl" \
     && retry git clone --branch openssl-${openssl_version} https://github.com/openssl/openssl.git openssl \
     && cd openssl \
-    && test "$(git rev-parse HEAD)" = "${openssl_commit}" \
-    && git submodule update --init --recursive --depth=1 >/dev/null 2>&1 && cd ..
+    && { test "$(git rev-parse HEAD)" = "${openssl_commit}" \
+         || { echo "openssl-${openssl_version} is at $(git rev-parse HEAD), expected ${openssl_commit}" >&2; exit 1; }; } \
+    && retry git submodule update --init --recursive --depth=1 \
+    && cd .. \
+    && echo "✅ Download completed successfully" \
+    && echo "------------------------------------------------------"
 
 # Download fontconfig
 RUN \
