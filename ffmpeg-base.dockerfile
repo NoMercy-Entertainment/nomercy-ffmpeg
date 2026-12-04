@@ -32,7 +32,7 @@ ENV ffmpeg_version=9.1 \
     fribidi_version=1.0.18 \
     libogg_version=1.3.6 \
     openssl_version=4.0.4 \
-    openssl_commit=17b1bb350226597ba99c8670164dc63576f0d715 \
+    openssl_sha256=88224ea8adb1e1802465e2c9095decc7ab8b44b55b9bcf734745bfc2acfa4cd2 \
     fontconfig_version=2.18.4 \
     libpciaccess_version=0.19 \
     xcbproto_version=1.17.0 \
@@ -328,25 +328,25 @@ RUN \
 # 4.0.4 (2026-12-01) carries the fixes of OpenSSL's advisories of 2026-11-10,
 # -17 and -24: CVE-2026-88822, -88823, -95691, -95692, -107496 (11-10),
 # -35190, -107493, -124709 (11-17), -107494, -121482, -84784, -84785, -84786
-# (11-24), and the AES-SIV fix a35cd3a5 (CVE-2026-120666). The tag is checked
-# against the commit it had when it was taken, so the image holds exactly it.
+# (11-24), and the AES-SIV fix a35cd3a5 (CVE-2026-120666).
 #
-# The submodules are sixteen more clones from GitHub in one burst. They go
-# through the retry helper like every other download: the first CI build of
-# this step failed twice, about 50 seconds in, with nothing in the log. This
-# was the one fetch left with its output discarded and no second attempt. The
-# same commands pass with the same git (2.43) on another machine. A failing
-# step now prints what the server said, and a tag that moved prints where it
-# points.
+# This is OpenSSL's own release tarball, pinned by the SHA-256 OpenSSL
+# publishes next to it. It is the tree of the tag: each of its 6052 files is
+# byte for byte the file at tag openssl-4.0.4 (commit 17b1bb35), and the 61
+# files only the tag has are repository housekeeping (.github, dev/release*,
+# .gitmodules and the like).
+#
+# Until v1.0.50 the build cloned the tag and then fetched its submodules:
+# sixteen more clones from GitHub, test suites and fuzz corpora. Nothing in
+# the build uses them and the tarball has none of them. That fetch is what
+# failed the first two CI builds of this image with OpenSSL 4.0.4.
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading openssl" \
-    && retry git clone --branch openssl-${openssl_version} https://github.com/openssl/openssl.git openssl \
-    && cd openssl \
-    && { test "$(git rev-parse HEAD)" = "${openssl_commit}" \
-         || { echo "openssl-${openssl_version} is at $(git rev-parse HEAD), expected ${openssl_commit}" >&2; exit 1; }; } \
-    && retry git submodule update --init --recursive --depth=1 \
-    && cd .. \
+    && fetch-pinned openssl.tar.gz ${openssl_sha256} \
+        https://github.com/NoMercy-CI-Mirrors/sources/releases/download/openssl-${openssl_version}/openssl-${openssl_version}.tar.gz \
+        https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}/openssl-${openssl_version}.tar.gz \
+    && tar -xzf openssl.tar.gz && rm openssl.tar.gz && mv openssl-${openssl_version} openssl \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
