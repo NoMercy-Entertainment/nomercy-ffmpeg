@@ -104,6 +104,12 @@
     (three advisories). All are development dependencies of the client
     (lint and test tools); the published package has no dependencies.
     `npm audit` reports none left.
+  - The same lock file (#145): Vite 8.3.4 -> 8.4.1 for CVE-2026-140097, a
+    Vite development server reachable over the network that runs code a
+    request hands it (8.3.0 to 8.3.6). Vite comes in through vitest. The
+    record was in NVD and OSV on 2026-12-04 but not yet in GitHub's advisory
+    database, so `npm audit` and Dependabot did not report it; OSV reports
+    nothing for any package in the new lock file.
   - Every library that moved to a newer version in this release (the list
     below) was checked again at its new version on 2026-11-28, and the days
     since on 2026-12-02: NVD, the

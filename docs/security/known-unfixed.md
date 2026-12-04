@@ -9,7 +9,8 @@ it: FFmpeg, OpenSSL, openjpeg, leptonica, expat, glib and libaacs. Checked on
 tracker and NVD; rechecked before every release, last on 2026-11-28 (NVD
 records published or modified since 2026-11-21, every bundled version
 against the Debian tracker's fixed versions, and the Rust lock files against
-OSV) and on 2026-12-02 for the days since. The FFmpeg section was redone on
+OSV), on 2026-12-02 for the days since, and on 2026-12-04 (NVD records
+published or modified since 2026-12-01, and the npm lock file against OSV). The FFmpeg section was redone on
 2026-11-21 for FFmpeg 9.1 and extended on 2026-11-28. On 2026-11-28 about
 fifty bundled libraries moved to a newer version; every row below was
 checked again against the version it names now, in the project's source
