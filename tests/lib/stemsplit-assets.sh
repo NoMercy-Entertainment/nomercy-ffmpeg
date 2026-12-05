@@ -8,7 +8,7 @@
 #
 # What it fetches, and why each one is pinned:
 #
-#   * the ffmpeg-stemsplit v2.0.1 source archive -- its tests/ directory is the
+#   * the ffmpeg-stemsplit v2.0.2 source archive -- its tests/ directory is the
 #     suite the gates run (design D1). The archive is the tag's, so the checks
 #     are the ones the filter was released with, not whatever the default
 #     branch holds this afternoon.
@@ -53,27 +53,37 @@ PLATFORM="${1:?usage: stemsplit-assets.sh <platform> <dir>}"
 DIR="${2:?usage: stemsplit-assets.sh <platform> <dir>}"
 REF_PLATFORM="${PLATFORM}"
 
-STEMSPLIT_TAG=v2.0.1
+STEMSPLIT_TAG=v2.0.2
+# Every file below has two places to come from, tried in this order: the
+# organisation's sources mirror on GitHub, then its origin. Forgejo's web
+# routes (/FiLL/<repo>/archive/..., /releases/download/...) answered every
+# client with a "Making sure you're not a bot!" page from 2026-12-05 on, so
+# the origin of the archive is Forgejo's API, which serves the same bytes
+# (checked on the v2.0.1 archive: the digest pinned here before).
+MIRROR=https://github.com/NoMercy-CI-Mirrors/sources/releases/download
 FORGEJO=https://forgejo.phillippepelzer.me/FiLL/ffmpeg-stemsplit
-# The suite comes from the commit the tag points at (ffdabda is v2.0.1). 2.0.1
-# is 2.0.0 with two suite checks fixed that failed on a machine with a usable
-# GPU, and the version string moved; the filter computes and logs as 2.0.0.
+FORGEJO_API=https://forgejo.phillippepelzer.me/api/v1/repos/FiLL/ffmpeg-stemsplit
+# The suite comes from the commit the tag points at (71f9dbb is v2.0.2). 2.0.2
+# is 2.0.1 with one rule added, for Macs: Spleeter does not open a Metal
+# device under use_gpu=1, says so and runs on the CPU, and the suite checks on
+# a Mac that such a run does not report 'mtl'. (2.0.1 was 2.0.0 with two suite
+# checks fixed that failed on a machine with a usable GPU.)
 # Its devices block probes for lavapipe first and skips itself loudly where
 # there is none (a runner without a Vulkan loader, or a machine with a real
 # card); its cpu_fallback block runs in every build and expects the refusal on
 # a machine without a hardware GPU. FILTER_SHA is the digest the stemsplit
 # hand-over names for src/af_stemsplit.c at the release commit
-# (docs/handover-2.0.0.md, which covers 2.0.1); it is asserted below, so "the
+# (docs/handover-2.0.0.md, which covers 2.0.2); it is asserted below, so "the
 # filter in the archive is the tag's file" stays provable even if SUITE_REF
 # ever moves off the tag, and it is the digest the build log of every platform
 # must show.
-SUITE_REF=ffdabda
-ARCHIVE_SHA=0c8c1d89bdcbde2537bcd67d85a8e0e91937a502575c18f2926436f7b5ad6c4d
-FILTER_SHA=4d16e1652ed77786050814d289bbfa6e35c83ce77e94b8841544f6184c477e56
+SUITE_REF=71f9dbb
+ARCHIVE_SHA=d5625c3ee9e5ee711e719d6078a06d1cbf8f8e337453652e2f725cd2d0e764db
+FILTER_SHA=3b16213becfdd3a37ba3175bdba71567f5bf4406e682eee079920ff58fd570d7
 # The tiny RoFormer models are the v1.1.0 release asset still: no model file
 # and nothing in tests/make_tiny_models.sh or the converter changed between
-# v1.1.0 and v2.0.1 (git diff --stat v1.1.0..v2.0.1 on those paths is empty),
-# so the 2.0.1 suite's tiny tier runs on the same bytes 1.1.0's did.
+# v1.1.0 and v2.0.2 (git diff --stat v1.1.0..v2.0.2 on those paths is empty),
+# so the 2.0.2 suite's tiny tier runs on the same bytes 1.1.0's did.
 TINY_TAG=v1.1.0
 TINY_SHA=7b04652c855296e7d428ad5a130cf842e4da90eb16d2246fc7393284c42ea235
 SPLEETER_URL=https://github.com/NoMercy-Entertainment/nomercy-stemsplit-models/releases/download/v2026.09.09/spleeter-2stems-f16.gguf
@@ -105,23 +115,34 @@ sha256_of() {
 	else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-# fetch <url> <file> <sha256>: keep a file whose digest matches, refetch one
-# whose digest does not, refuse one that still does not match afterwards.
+# fetch <file> <sha256> <url>...: keep a file whose digest matches, refetch one
+# whose digest does not. The URLs are tried in order; one that cannot be
+# fetched or serves other bytes is named and the next is tried, and the run
+# stops when none served the pinned file.
 fetch() {
-	local url="$1" out="$2" want="$3" got
+	local out="$1" want="$2" got url
+	shift 2
 	if [[ -f "${out}" ]]; then
 		got="$(sha256_of "${out}")"
 		if [[ "${got}" == "${want}" ]]; then say "cached:  $(basename "${out}")"; return 0; fi
 		say "cached $(basename "${out}") has digest ${got}, expected ${want}: refetching"
 	fi
-	curl -fsSL --retry 3 -o "${out}.part" "${url}" || die "download failed: ${url}"
-	got="$(sha256_of "${out}.part")"
-	if [[ "${got}" != "${want}" ]]; then
+	for url in "$@"; do
 		rm -f "${out}.part"
-		die "$(basename "${out}"): expected ${want}, got ${got}"
-	fi
-	mv "${out}.part" "${out}"
-	say "fetched: $(basename "${out}")"
+		if ! curl -fsSL --retry 3 -o "${out}.part" "${url}"; then
+			say "not served: ${url}"
+			continue
+		fi
+		got="$(sha256_of "${out}.part")"
+		if [[ "${got}" == "${want}" ]]; then
+			mv "${out}.part" "${out}"
+			say "fetched: $(basename "${out}") from ${url}"
+			return 0
+		fi
+		say "other bytes: ${url} gave ${got} ($(wc -c <"${out}.part" | tr -d ' ') bytes), expected ${want}"
+	done
+	rm -f "${out}.part"
+	die "$(basename "${out}"): no source served the file with digest ${want}"
 }
 
 # A path the platform's own tools can open. Git Bash would hand C:/... to a
@@ -143,7 +164,9 @@ DIR="$(cd "${DIR}" && pwd)"
 # 1. The source tree with the suite. Forgejo's archive unpacks as
 #    ffmpeg-stemsplit/. A tree from an older run is replaced when its
 #    marker names another ref.
-fetch "${FORGEJO}/archive/${SUITE_REF}.tar.gz" "${DIR}/ffmpeg-stemsplit-${SUITE_REF}.tar.gz" "${ARCHIVE_SHA}"
+fetch "${DIR}/ffmpeg-stemsplit-${SUITE_REF}.tar.gz" "${ARCHIVE_SHA}" \
+	"${MIRROR}/ffmpeg-stemsplit-${STEMSPLIT_TAG#v}/ffmpeg-stemsplit-${SUITE_REF}.tar.gz" \
+	"${FORGEJO_API}/archive/${SUITE_REF}.tar.gz"
 if [[ ! -f "${DIR}/ffmpeg-stemsplit/tests/run_tests.sh" || "$(cat "${DIR}/ffmpeg-stemsplit/.nm-suite-ref" 2>/dev/null)" != "${SUITE_REF}" ]]; then
 	rm -rf "${DIR}/ffmpeg-stemsplit"
 	tar -xzf "${DIR}/ffmpeg-stemsplit-${SUITE_REF}.tar.gz" -C "${DIR}"
@@ -161,8 +184,9 @@ got="$(sha256_of "${DIR}/ffmpeg-stemsplit/src/af_stemsplit.c")"
 say "verified: src/af_stemsplit.c is the ${STEMSPLIT_TAG} file"
 
 # 2. The tiny RoFormer models.
-fetch "${FORGEJO}/releases/download/${TINY_TAG}/stemsplit-tiny-models-${TINY_TAG}.tar.xz" \
-	"${DIR}/stemsplit-tiny-models-${TINY_TAG}.tar.xz" "${TINY_SHA}"
+fetch "${DIR}/stemsplit-tiny-models-${TINY_TAG}.tar.xz" "${TINY_SHA}" \
+	"${MIRROR}/stemsplit-tiny-models-${TINY_TAG#v}/stemsplit-tiny-models-${TINY_TAG}.tar.xz" \
+	"${FORGEJO}/releases/download/${TINY_TAG}/stemsplit-tiny-models-${TINY_TAG}.tar.xz"
 if [[ ! -f "${DIR}/tiny/tiny-mel-v1.gguf" ]]; then
 	rm -rf "${DIR}/tiny"
 	tar -xJf "${DIR}/stemsplit-tiny-models-${TINY_TAG}.tar.xz" -C "${DIR}"
@@ -171,11 +195,11 @@ fi
 [[ -f "${DIR}/tiny/tiny-mel-v1.gguf" && -f "${DIR}/tiny/tiny-bs-v1.gguf" ]] || die "the tiny tarball did not yield tiny-mel-v1.gguf and tiny-bs-v1.gguf"
 
 # 3. The Spleeter model.
-fetch "${SPLEETER_URL}" "${DIR}/spleeter-2stems-f16.gguf" "${SPLEETER_SHA}"
+fetch "${DIR}/spleeter-2stems-f16.gguf" "${SPLEETER_SHA}" "${SPLEETER_URL}"
 
 # 4. The previous release's binary for this platform.
 ref_archive="${DIR}/ffmpeg-${REF_PLATFORM}-${REF_VERSION}.${ref_ext}"
-fetch "${REF_BASE}/ffmpeg-9.0-${REF_PLATFORM}-${REF_VERSION}.${ref_ext}" "${ref_archive}" "${ref_sha}"
+fetch "${ref_archive}" "${ref_sha}" "${REF_BASE}/ffmpeg-9.0-${REF_PLATFORM}-${REF_VERSION}.${ref_ext}"
 ref_dir="${DIR}/ref/${REF_PLATFORM}"
 if [[ ! -f "${ref_dir}/${ref_bin}" ]]; then
 	rm -rf "${ref_dir}"
