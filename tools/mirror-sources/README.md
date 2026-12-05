@@ -52,14 +52,39 @@ answer, with the same SHA-256 check.
 A build with a new version and no file in the mirror stops at that source
 and names it.
 
+## The four NoMercy sources
+
+beatdetect, keydetect, stemsplit and OmniDrive are taken at their newest
+release, so the build files hold no version and no SHA-256 for them. CI asks
+Forgejo's API for the newest tag once per run. The source itself comes from
+the mirror first and from Forgejo second:
+
+| source | in the mirror | second place |
+|---|---|---|
+| a filter | release `ffmpeg-<filter>-<version>`, file `af_<filter>.c` | Forgejo's API, `raw/src/af_<filter>.c?ref=v<version>` |
+| OmniDrive | release `omnidrive-<version>`, a git source as above | a clone from Forgejo |
+
+Not Forgejo's web route (`/FiLL/<repo>/raw/tag/...`): on 2026-12-05 it began
+to answer with a "Making sure you're not a bot!" page and HTTP 200, and a
+build stopped on it after two and a half hours.
+
+**A release of one of the four is not finished until its file is in the
+mirror.** For a filter:
+
+```sh
+gh release create ffmpeg-stemsplit-2.0.3 src/af_stemsplit.c -R NoMercy-CI-Mirrors/sources
+```
+
+For OmniDrive, `mirror-git-source.sh --upload omnidrive-<version>` with the
+clone command of `scripts/56-omnidrive.sh`. A build of a version the mirror
+does not have still works as long as Forgejo answers; it says in its log
+which place served the file.
+
 ## What is not in the mirror
 
 - The macOS SDK (`ffmpeg-darwin-*.dockerfile`). It is Apple's, and its
   licence does not allow passing it on; it still comes from the release it
   came from before.
-- The four NoMercy projects the build takes at their newest release
-  (beatdetect, keydetect, stemsplit, OmniDrive). They are the organisation's
-  own releases.
 - What package managers fetch: Ubuntu and Alpine packages, the Rust toolchain
   and crates, Meson from PyPI, and the base image of the Dockerfiles.
 - Anything a library's own build system fetches while it builds (a Meson

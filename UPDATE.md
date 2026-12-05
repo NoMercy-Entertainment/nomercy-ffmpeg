@@ -299,8 +299,21 @@
   in its own changelog. All seven platforms were built with it: on Linux
   x86_64 and Windows x86_64 the filter reports `lavfi.beatdetect.version=1.5.0`
   and this repository's beatdetect test passes; in the other five binaries
-  the version literal went from 1.4.1 to 1.5.0. keydetect (1.6.0) and
-  stemsplit (2.0.1) are unchanged.
+  the version literal went from 1.4.1 to 1.5.0. keydetect (1.6.0) is
+  unchanged.
+- stemsplit 2.0.2 (it was 2.0.1): on a Mac, Spleeter with `use_gpu=1` runs
+  on the CPU and says so in one warning (`GPU device 0 is '<device>', a Metal
+  device, where Spleeter's network runs slower than on the CPU; running on
+  the CPU.`). That is what every release so far did there, for another
+  reason: ggml's Metal backend could not run one operation of the network
+  (PAD with padding before the data), so the filter fell back. ggml 1.0,
+  which this release moves to, runs that operation, and the network then ran
+  on Metal for the first time: 59.8 s against 1.2 s on the CPU for 30 s of
+  audio on an Apple M4, with the same output, and a failed run on GitHub's
+  virtualised Mac (CI run 47269716518). The filter now leaves a Metal device
+  closed for Spleeter. Nothing changes on other machines: `use_gpu=auto`
+  never took a GPU for Spleeter, and a Vulkan card still runs it under
+  `use_gpu=1`.
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover
@@ -352,9 +365,15 @@
   - Three sources that followed a branch are fixed at the commit they had on
     2026-12-04: x264 (`stable`, b35605ac), libxml2 (branch `2.15`, 96498992,
     which is v2.15.4) and osxcross (ce3a5af9).
+  - The four NoMercy sources (beatdetect, keydetect, stemsplit, OmniDrive)
+    are still taken at their newest release, and now from the mirror first
+    and from Forgejo's API second. Forgejo's web route, which the build
+    used, began on 2026-12-05 to answer with a "Making sure you're not a
+    bot!" page, and a windows-x86_64 build stopped on it after two and a
+    half hours.
   - Not in the mirror: the macOS SDK (Apple's licence does not allow passing
-    it on), the four NoMercy projects taken at their newest release, and what
-    package managers fetch (Ubuntu and Alpine packages, Rust crates, Meson).
+    it on) and what package managers fetch (Ubuntu and Alpine packages, Rust
+    crates, Meson).
   - A version bump needs its file in the mirror first:
     `tools/mirror-sources/README.md`.
 - **FFmpeg 9.0.2 → 9.1.** Built from the release tarball, so `ffmpeg

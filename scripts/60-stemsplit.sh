@@ -59,18 +59,38 @@ if [ -z "${stemsplit_tag}" ]; then
 fi
 log "  ✓ building release ${stemsplit_tag}"
 
-stemsplit_url="https://forgejo.phillippepelzer.me/FiLL/ffmpeg-stemsplit/raw/tag/${stemsplit_tag}/src/af_stemsplit.c"
-if ! curl -fsSL --retry 3 --max-time 120 -o "${stemsplit_dst}" "${stemsplit_url}"; then
-    log "  ✗ ERROR: could not fetch ${stemsplit_url}"
-    exit 1
-fi
-
-# Without a digest to compare against, this is what stands between the build
-# and a plausible-looking error page. Both markers must be present: the filter
-# FFmpeg links by name, and the version macro the runtime metadata reports.
-if ! grep -q "ff_af_stemsplit" "${stemsplit_dst}" || ! grep -q "define SS_VERSION" "${stemsplit_dst}"; then
-    log "  ✗ ERROR: what came back from ${stemsplit_tag} is not af_stemsplit.c"
-    log "      ($(wc -c < "${stemsplit_dst}") bytes, first line: $(head -1 "${stemsplit_dst}" | cut -c1-70))"
+# Two places to get it from, in this order: the organisation's sources mirror
+# (github.com/NoMercy-CI-Mirrors/sources, release ffmpeg-stemsplit-<version>, put
+# there when the filter is released) and Forgejo's API.
+#
+# Not Forgejo's web route (/FiLL/ffmpeg-stemsplit/raw/tag/...), which this used
+# until 2026-12-05: that night it started to answer every client with a
+# "Making sure you're not a bot!" page and HTTP 200, and the windows-x86_64
+# build stopped here after two and a half hours. The API serves the file.
+#
+# Without a digest to compare against, the two markers are what stands
+# between the build and a plausible-looking error page: the filter FFmpeg
+# links by name, and the version macro the runtime metadata reports. A source
+# that answers with anything else is logged and the next one is tried.
+stemsplit_ok=0
+for stemsplit_url in \
+    "https://github.com/NoMercy-CI-Mirrors/sources/releases/download/ffmpeg-stemsplit-${stemsplit_tag#v}/af_stemsplit.c" \
+    "${stemsplit_api}/raw/src/af_stemsplit.c?ref=${stemsplit_tag}"; do
+    rm -f "${stemsplit_dst}"
+    if curl -fsSL --retry 3 --max-time 120 -o "${stemsplit_dst}" "${stemsplit_url}" \
+        && grep -q "ff_af_stemsplit" "${stemsplit_dst}" && grep -q "define SS_VERSION" "${stemsplit_dst}"; then
+        log "  ✓ af_stemsplit.c fetched from ${stemsplit_url}"
+        stemsplit_ok=1
+        break
+    fi
+    if [ -s "${stemsplit_dst}" ]; then
+        log "  ! ${stemsplit_url} did not serve af_stemsplit.c ($(wc -c < "${stemsplit_dst}") bytes, first line: $(head -1 "${stemsplit_dst}" | cut -c1-70))"
+    else
+        log "  ! ${stemsplit_url} could not be fetched"
+    fi
+done
+if [ "${stemsplit_ok}" -ne 1 ]; then
+    log "  ✗ ERROR: no source served af_stemsplit.c of ${stemsplit_tag}"
     rm -f "${stemsplit_dst}"
     exit 1
 fi

@@ -54,18 +54,38 @@ if [ -z "${keydetect_tag}" ]; then
 fi
 log "  ✓ building release ${keydetect_tag}"
 
-keydetect_url="https://forgejo.phillippepelzer.me/FiLL/ffmpeg-keydetect/raw/tag/${keydetect_tag}/src/af_keydetect.c"
-if ! curl -fsSL --retry 3 --max-time 120 -o "${keydetect_dst}" "${keydetect_url}"; then
-    log "  ✗ ERROR: could not fetch ${keydetect_url}"
-    exit 1
-fi
-
-# Without a digest to compare against, this is what stands between the build
-# and a plausible-looking error page. Both markers must be present: the filter
-# FFmpeg links by name, and the version macro the runtime metadata reports.
-if ! grep -q "ff_af_keydetect" "${keydetect_dst}" || ! grep -q "define KD_VERSION" "${keydetect_dst}"; then
-    log "  ✗ ERROR: what came back from ${keydetect_tag} is not af_keydetect.c"
-    log "      ($(wc -c < "${keydetect_dst}") bytes, first line: $(head -1 "${keydetect_dst}" | cut -c1-70))"
+# Two places to get it from, in this order: the organisation's sources mirror
+# (github.com/NoMercy-CI-Mirrors/sources, release ffmpeg-keydetect-<version>, put
+# there when the filter is released) and Forgejo's API.
+#
+# Not Forgejo's web route (/FiLL/ffmpeg-keydetect/raw/tag/...), which this used
+# until 2026-12-05: that night it started to answer every client with a
+# "Making sure you're not a bot!" page and HTTP 200, and the windows-x86_64
+# build stopped here after two and a half hours. The API serves the file.
+#
+# Without a digest to compare against, the two markers are what stands
+# between the build and a plausible-looking error page: the filter FFmpeg
+# links by name, and the version macro the runtime metadata reports. A source
+# that answers with anything else is logged and the next one is tried.
+keydetect_ok=0
+for keydetect_url in \
+    "https://github.com/NoMercy-CI-Mirrors/sources/releases/download/ffmpeg-keydetect-${keydetect_tag#v}/af_keydetect.c" \
+    "${keydetect_api}/raw/src/af_keydetect.c?ref=${keydetect_tag}"; do
+    rm -f "${keydetect_dst}"
+    if curl -fsSL --retry 3 --max-time 120 -o "${keydetect_dst}" "${keydetect_url}" \
+        && grep -q "ff_af_keydetect" "${keydetect_dst}" && grep -q "define KD_VERSION" "${keydetect_dst}"; then
+        log "  ✓ af_keydetect.c fetched from ${keydetect_url}"
+        keydetect_ok=1
+        break
+    fi
+    if [ -s "${keydetect_dst}" ]; then
+        log "  ! ${keydetect_url} did not serve af_keydetect.c ($(wc -c < "${keydetect_dst}") bytes, first line: $(head -1 "${keydetect_dst}" | cut -c1-70))"
+    else
+        log "  ! ${keydetect_url} could not be fetched"
+    fi
+done
+if [ "${keydetect_ok}" -ne 1 ]; then
+    log "  ✗ ERROR: no source served af_keydetect.c of ${keydetect_tag}"
     rm -f "${keydetect_dst}"
     exit 1
 fi

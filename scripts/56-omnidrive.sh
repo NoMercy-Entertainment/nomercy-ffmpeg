@@ -35,7 +35,24 @@ else
     fi
     log "omnidrive: newest release ${omnidrive_tag}"
 fi
-git clone --branch "${omnidrive_tag}" --depth 1 "${omnidrive_repo}" || exit 1
+# From the organisation's sources mirror first (release omnidrive-<version>:
+# the directory this clone gives, .git included, put there when OmniDrive is
+# released), and from Forgejo when the mirror does not have that version.
+omnidrive_tar=/tmp/omnidrive-${omnidrive_tag#v}.tar.gz
+omnidrive_mirror=https://github.com/NoMercy-CI-Mirrors/sources/releases/download/omnidrive-${omnidrive_tag#v}/omnidrive-${omnidrive_tag#v}.tar.gz
+rm -rf /build/omnidrive
+if curl -fsSL --retry 3 --max-time 300 -o "${omnidrive_tar}" "${omnidrive_mirror}" \
+    && mkdir -p /build/omnidrive \
+    && tar -xzf "${omnidrive_tar}" -C /build/omnidrive --strip-components=1 --no-same-owner \
+    && [ -f /build/omnidrive/libomnidrive/include/omnidrive.h ] \
+    && [ -f /build/omnidrive/ffmpeg-integration/omnidrive.c ]; then
+    log "omnidrive: ${omnidrive_tag} fetched from ${omnidrive_mirror}"
+else
+    log "omnidrive: ${omnidrive_mirror} did not serve ${omnidrive_tag}; cloning ${omnidrive_repo}"
+    rm -rf /build/omnidrive
+    git clone --branch "${omnidrive_tag}" --depth 1 "${omnidrive_repo}" || exit 1
+fi
+rm -f "${omnidrive_tar}"
 
 cd /build/omnidrive
 
