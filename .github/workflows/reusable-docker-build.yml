@@ -122,23 +122,47 @@ jobs:
           fi
           echo "✅ Docker daemon is healthy"
 
-      # Every run leaves its own base image on the runner: FROM pulls
-      # ffmpeg-base:<commit>, 10.7 GB compressed and well over twice that
-      # unpacked, and nothing removes it. A runner's Docker has 98 GB. On
-      # 2026-12-05 the third run of one day found two older base images on
-      # its runner (86 GB used, 13 GB free), and unpacking the third stopped
-      # the linux-aarch64 build with "No space left on device". The runner's
-      # own start hook clears workspaces and unused build cache, not images.
+      # A runner's Docker has 98 GB, and every run of this workflow leaves well
+      # over 25 GB of it behind: the base image of its commit (10.7 GB
+      # compressed). On the runner that built the base it stays as an image,
+      # ffmpeg-base:<commit>. On a runner that built a platform, FROM pulled it
+      # into the build cache, where no image name points at it, together with
+      # the layers of that platform's build. Nothing removed either.
       #
-      # No later step needs an image of an earlier run: every build pulls the
-      # base of its own commit by tag, and its result is pushed, not kept. So
-      # this project's images of other commits go before the build starts.
-      # Images of this run's commit stay, so the runner that built the base
-      # does not pull it again. Other projects' images are not touched.
-      - name: Remove this project's images of earlier runs
+      # On 2026-12-05 the third run of one day stopped on it twice: the
+      # linux-aarch64 build died with "No space left on device" while it
+      # unpacked the base, on runner 9 (86 GB used, 13 GB free at the start)
+      # and in the next run on runner 7, where even the job log was lost. The
+      # runner's own start hook reported "Under 15 GB: clearing earlier
+      # workspaces and unused build cache" and freed nothing.
+      #
+      # So before the build:
+      #   * this project's images of other commits go. No later step needs
+      #     one: every build pulls the base of its own commit by tag and pushes
+      #     its result. Images of this commit stay, so the runner that built
+      #     the base does not pull it again. Other projects' images are not
+      #     touched.
+      #   * the build cache goes when this build cannot use it (no_cache), or
+      #     when less than 60 GB is free: a slower build beats a dead one.
+      #   * the numbers are printed, and with less than 35 GB free after all
+      #     that the job stops here, in two minutes and with a log, instead of
+      #     half an hour later without one. 35 GB is a floor, not a
+      #     measurement of what a build needs: unpacking the base alone took
+      #     more than the 13 GB that runner 9 had.
+      - name: Make room on the runner
         run: |
+          root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+          where=/
+          for p in "${root}" /runner/reg /var/lib/docker; do
+            if [ -n "${p}" ] && [ -d "${p}" ]; then where="${p}"; break; fi
+          done
+          free_gb() { df -BG --output=avail "${where}" 2>/dev/null | tail -1 | tr -dc '0-9'; }
+          echo "Docker keeps its data in ${root:-<unknown>}; free space is measured at ${where}."
+          df -h "${where}" | tail -1
           echo "Docker's disk use before:"
           docker system df || true
+          before="$(free_gb)"
+
           old=$(docker images --format '{{.Repository}}:{{.Tag}}' \
                 | grep -E '^nomercyentertainment/ffmpeg-[a-z0-9_-]+:' \
                 | grep -v -F ':<none>' \
@@ -151,9 +175,31 @@ jobs:
           fi
           # What the removed tags leave behind without a name.
           docker image prune -f || true
+
+          why=""
+          if [[ "${{ inputs.no_cache }}" == "true" ]]; then
+            why="this is a no-cache build, which cannot use it"
+          elif [ "$(free_gb)" -lt 60 ]; then
+            why="only $(free_gb) GB is free"
+          fi
+          if [ -n "${why}" ]; then
+            echo "Removing the build cache: ${why}."
+            docker builder prune -af 2>&1 | tail -1 || true
+          else
+            echo "Keeping the build cache: $(free_gb) GB is free and this build can use it."
+          fi
+
           echo "Docker's disk use after:"
           docker system df || true
-          df -h / | tail -1
+          df -h "${where}" | tail -1
+          after="$(free_gb)"
+          echo "Free at ${where}: ${before:-?} GB before, ${after:-?} GB after."
+          if [ -n "${after}" ] && [ "${after}" -lt 35 ]; then
+            echo "What is in ${where}:"
+            du -xh -d 2 "${where}" 2>/dev/null | sort -rh | head -25 || true
+            echo "::error::Runner $(hostname) has ${after} GB free at ${where} after removing this project's old images and the build cache. A build needs more than that to unpack the base image; the runner's disk has to be cleaned by hand."
+            exit 1
+          fi
 
       - name: Checkout Code
         uses: actions/checkout@v7
