@@ -122,6 +122,39 @@ jobs:
           fi
           echo "✅ Docker daemon is healthy"
 
+      # Every run leaves its own base image on the runner: FROM pulls
+      # ffmpeg-base:<commit>, 10.7 GB compressed and well over twice that
+      # unpacked, and nothing removes it. A runner's Docker has 98 GB. On
+      # 2026-12-05 the third run of one day found two older base images on
+      # its runner (86 GB used, 13 GB free), and unpacking the third stopped
+      # the linux-aarch64 build with "No space left on device". The runner's
+      # own start hook clears workspaces and unused build cache, not images.
+      #
+      # No later step needs an image of an earlier run: every build pulls the
+      # base of its own commit by tag, and its result is pushed, not kept. So
+      # this project's images of other commits go before the build starts.
+      # Images of this run's commit stay, so the runner that built the base
+      # does not pull it again. Other projects' images are not touched.
+      - name: Remove this project's images of earlier runs
+        run: |
+          echo "Docker's disk use before:"
+          docker system df || true
+          old=$(docker images --format '{{.Repository}}:{{.Tag}}' \
+                | grep -E '^nomercyentertainment/ffmpeg-[a-z0-9_-]+:' \
+                | grep -v -F ':<none>' \
+                | grep -v -F ":${{ github.sha }}" || true)
+          if [ -n "${old}" ]; then
+            echo "${old}" | sed 's/^/removing /'
+            echo "${old}" | xargs -r docker rmi -f || true
+          else
+            echo "No image of an earlier run on this runner."
+          fi
+          # What the removed tags leave behind without a name.
+          docker image prune -f || true
+          echo "Docker's disk use after:"
+          docker system df || true
+          df -h / | tail -1
+
       - name: Checkout Code
         uses: actions/checkout@v7
 
