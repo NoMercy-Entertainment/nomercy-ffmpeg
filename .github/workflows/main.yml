@@ -221,7 +221,7 @@ jobs:
       # the stemsplit converter's own lock file names.
       - name: Set up Python for the stemsplit checks
         if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64' || startsWith(matrix.platform, 'darwin-')
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -804,7 +804,7 @@ jobs:
 
       - name: Upload SARIF to code scanning
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-${{ matrix.platform }}.sarif
           category: trivy-${{ matrix.platform }}
