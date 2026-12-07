@@ -168,8 +168,24 @@ wall_time() {   # wall_time <cmd...>   -> prints seconds to stdout, e.g. "0.842"
     printf '%s' "${t}"
 }
 
-backend_of() {   # backend_of <log-text>   -> "mtl" / "cpu" / "" (grep, case-sensitive)
-    printf '%s\n' "$1" | grep -oE "backend '[a-z0-9_]+'" | head -1 | sed "s/backend '//;s/'//"
+# The helpers below look for something in a command's output, and that output
+# can be megabytes: ametadata prints a line for every frame. The script runs
+# with pipefail. A reader that stops at its first match (grep -q, head -1)
+# closes the pipe while printf is still writing, printf dies on the broken
+# pipe, and the pipeline fails although the text was found. That made gate 4a
+# fail on CI run 47793444346 ("printf: write error: Broken pipe"): the
+# filter's line was in the log and declined_metal answered no. So a yes/no
+# question uses no pipe at all, and a reader that returns a value reads its
+# input to the end.
+first_match() {      # first_match <text> <ERE>         -> the first match of the ERE in the text, or ""
+    printf '%s\n' "$1" | awk -v re="$2" '!found && match($0, re) { print substr($0, RSTART, RLENGTH); found = 1 }'
+}
+first_line_with() {  # first_line_with <text> <string>  -> the first line that has the string, or ""
+    printf '%s\n' "$1" | awk -v s="$2" '!found && index($0, s) { print; found = 1 }'
+}
+
+backend_of() {   # backend_of <log-text>   -> "mtl" / "cpu" / "" (case-sensitive)
+    first_match "$1" "backend '[a-z0-9_]+'" | sed "s/backend '//;s/'//"
 }
 
 # backend_of() reads the filter's init line, which names the device that
@@ -184,10 +200,10 @@ backend_of() {   # backend_of <log-text>   -> "mtl" / "cpu" / "" (grep, case-sen
 # this was read, gates 4a and 4b compared the CPU with the CPU and reported
 # "bit-identical" and "ratio 1.001" as Metal results (run 41304346412).
 ran_on() {       # ran_on <log-text>      -> "mtl" / "cpu" / "" (lavfi.stemsplit.backend)
-    printf '%s\n' "$1" | grep -oE "lavfi\.stemsplit\.backend=[a-z0-9_]+" | head -1 | sed 's/.*=//'
+    first_match "$1" "lavfi[.]stemsplit[.]backend=[a-z0-9_]+" | sed 's/.*=//'
 }
 refused_op() {   # refused_op <log-text>  -> the ggml op the device could not run, or ""
-    printf '%s\n' "$1" | grep -oE "cannot run '[A-Z0-9_]+'" | head -1 | sed "s/cannot run '//;s/'//"
+    first_match "$1" "cannot run '[A-Z0-9_]+'" | sed "s/cannot run '//;s/'//"
 }
 # ggml 1.0 (whisper.cpp 1.9.6) runs that PAD on Metal, and Spleeter's network
 # then really ran there: 59.8 s against 1.2 s on the CPU for 30 s of audio on
@@ -197,7 +213,9 @@ refused_op() {   # refused_op <log-text>  -> the ggml op the device could not ru
 # on the CPU." and its init line names the CPU. That is a third way for a
 # use_gpu=1 run to be a CPU run, and the gates below read it as one.
 declined_metal() {   # declined_metal <log-text>  -> "1" when the filter left Metal closed, or ""
-    printf '%s\n' "$1" | grep -q "a Metal device, where Spleeter's network runs slower than on the CPU" && printf '1'
+    case "$1" in
+        *"a Metal device, where Spleeter's network runs slower than on the CPU"*) printf '1' ;;
+    esac
 }
 
 # ---------------------------------------------------------- gate 1: MSL compiles
@@ -220,8 +238,8 @@ else
         -f null - 2>&1)"
     printf '%s\n' "${G1_OUT}" | grep -E "ggml backend|using embedded metal library|${LOADED_RE}|lavfi.whisper.backend=" | sed 's/^/  /'
 
-    EMBED_LINE="$(printf '%s\n' "${G1_OUT}" | grep -F 'using embedded metal library' | head -1)"
-    LOADED_IN_LINE="$(printf '%s\n' "${G1_OUT}" | grep -oE "${LOADED_RE}" | head -1)"
+    EMBED_LINE="$(first_line_with "${G1_OUT}" 'using embedded metal library')"
+    LOADED_IN_LINE="$(first_match "${G1_OUT}" "${LOADED_RE}")"
     G1_BACKEND="$(backend_of "${G1_OUT}")"
 
     if [ -z "${EMBED_LINE}" ] || [ -z "${LOADED_IN_LINE}" ]; then
@@ -275,10 +293,10 @@ else
     echo "  stemsplit use_gpu=0, fresh process #1            : ${T2_STEMSPLIT1}s"
     echo "  stemsplit use_gpu=0, fresh process #2            : ${T3_STEMSPLIT2}s"
 
-    RUN1_EMBED="$(printf '%s\n' "${RUN1_TEXT}" | grep -F 'using embedded metal library' | head -1)"
-    RUN1_LOADED="$(printf '%s\n' "${RUN1_TEXT}" | grep -oE "${LOADED_RE}" | head -1)"
-    RUN2_EMBED="$(printf '%s\n' "${RUN2_TEXT}" | grep -F 'using embedded metal library' | head -1)"
-    RUN2_LOADED="$(printf '%s\n' "${RUN2_TEXT}" | grep -oE "${LOADED_RE}" | head -1)"
+    RUN1_EMBED="$(first_line_with "${RUN1_TEXT}" 'using embedded metal library')"
+    RUN1_LOADED="$(first_match "${RUN1_TEXT}" "${LOADED_RE}")"
+    RUN2_EMBED="$(first_line_with "${RUN2_TEXT}" 'using embedded metal library')"
+    RUN2_LOADED="$(first_match "${RUN2_TEXT}" "${LOADED_RE}")"
 
     echo "  ggml log, run #1: ${RUN1_EMBED:-<not printed>} / ${RUN1_LOADED:-<not printed>}"
     echo "  ggml log, run #2: ${RUN2_EMBED:-<not printed>} / ${RUN2_LOADED:-<not printed>}"
