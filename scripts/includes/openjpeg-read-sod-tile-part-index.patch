@@ -1,0 +1,39 @@
+openjpeg 2.5.4: the decoder wrote a tile part's position past the end of its
+index when the TLM and SOT markers of a file disagree, from upstream master.
+
+  91d08b11 Fix heap buffer overlfow in opj_j2k_read_sod (2026-02-10,
+           upstream issue 1620)
+           An out-of-bounds write in the JPEG 2000 decoder. It has no CVE id
+           (Debian tracks it as bug 1153269). No openjpeg release has the
+           fix: 2.5.4 is the newest. FFmpeg uses openjpeg for encoding only,
+           so nothing in this build reaches the decoder; the fix is taken
+           because it exists. scripts/35-openjpeg.sh applies this file and
+           checks that the fix is in the tree afterwards.
+
+Drop this file when openjpeg is bumped to a release that has 91d08b11.
+
+diff --git a/src/lib/openjp2/j2k.c b/src/lib/openjp2/j2k.c
+index a2014c8..ad76aca 100644
+--- a/src/lib/openjp2/j2k.c
++++ b/src/lib/openjp2/j2k.c
+@@ -5082,12 +5082,14 @@ static OPJ_BOOL opj_j2k_read_sod(opj_j2k_t *p_j2k,
+ 
+         OPJ_UINT32 l_current_tile_part =
+             l_cstr_index->tile_index[p_j2k->m_current_tile_number].current_tpsno;
+-        l_cstr_index->tile_index[p_j2k->m_current_tile_number].tp_index[l_current_tile_part].end_header
+-            =
+-                l_current_pos;
+-        l_cstr_index->tile_index[p_j2k->m_current_tile_number].tp_index[l_current_tile_part].end_pos
+-            =
+-                l_current_pos + p_j2k->m_specific_param.m_decoder.m_sot_length + 2;
++        if (l_cstr_index->tile_index[p_j2k->m_current_tile_number].tp_index &&
++                l_current_tile_part <
++                l_cstr_index->tile_index[p_j2k->m_current_tile_number].nb_tps) {
++            l_cstr_index->tile_index[p_j2k->m_current_tile_number].tp_index[l_current_tile_part].end_header
++                = l_current_pos;
++            l_cstr_index->tile_index[p_j2k->m_current_tile_number].tp_index[l_current_tile_part].end_pos
++                = l_current_pos + p_j2k->m_specific_param.m_decoder.m_sot_length + 2;
++        }
+ 
+         if (OPJ_FALSE == opj_j2k_add_tlmarker(p_j2k->m_current_tile_number,
+                                               l_cstr_index,

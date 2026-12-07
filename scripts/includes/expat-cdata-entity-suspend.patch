@@ -1,0 +1,84 @@
+expat 2.11.0: a parser suspended inside a CDATA section of an internal entity
+went on through a null pointer, from upstream master.
+
+  e5ba0c51 lib: Drop a needless `else` from `doContent`
+  71c72679 lib: Address clang-tidy concern about potential NULL pointer
+  c30aaa27 lib: Fix handling of suspension during entity-based CDATA section
+           (merged 2026-12-02, pull request 1545; the three commits of that
+           pull request as one change)
+           CVE-2026-141596: a NULL dereference when a handler suspends the
+           parser there. No expat release has the fix: 2.11.0 is the newest.
+           The paths are those of upstream's repository, one level above the
+           release tarball, so scripts/50-librsvg.sh applies this file with
+           -p2, after expat-valueless-default-attributes.patch, and checks
+           that the fix is in the tree afterwards.
+
+Drop this file when expat is bumped to a release that has c30aaa27.
+
+diff --git a/expat/lib/entities.h b/expat/lib/entities.h
+index 51e3ed5..00edce3 100644
+--- a/expat/lib/entities.h
++++ b/expat/lib/entities.h
+@@ -54,6 +54,7 @@ typedef struct {
+   /* An entity can be open while being already completely processed (!hasMore).
+     The reason is the delayed closing of entities until their inner
+     entities are processed and closed */
++  bool insideCdata;
+   bool is_param;
+   bool is_internal; /* true if declared in internal subset outside PE */
+ #  if XML_GE == 1
+diff --git a/expat/lib/xmlparse.c b/expat/lib/xmlparse.c
+index 18cc81e..d657ba0 100644
+--- a/expat/lib/xmlparse.c
++++ b/expat/lib/xmlparse.c
+@@ -4208,8 +4208,14 @@ doContent(XML_Parser parser, int startTagLevel, const ENCODING *enc,
+           = doCdataSection(parser, enc, &next, end, nextPtr, haveMore, account);
+       if (result != XML_ERROR_NONE)
+         return result;
+-      else if (! next) {
+-        parser->m_processor = cdataSectionProcessor;
++      if (! next) {
++        OPEN_INTERNAL_ENTITY *const openEntity = parser->m_openInternalEntities;
++        if (openEntity) {
++          openEntity->entity->insideCdata = true;
++          parser->m_processor = internalEntityProcessor;
++        } else {
++          parser->m_processor = cdataSectionProcessor;
++        }
+         return result;
+       }
+     } break;
+@@ -7450,16 +7456,29 @@ internalEntityProcessor(XML_Parser parser, const char *s, const char *end,
+                         tok, next, &next, XML_FALSE, XML_FALSE,
+                         XML_ACCOUNT_ENTITY_EXPANSION);
+     } else {
+-      result = doContent(parser, openEntity->startTagLevel,
+-                         parser->m_internalEncoding, textStart, textEnd, &next,
+-                         XML_FALSE, XML_ACCOUNT_ENTITY_EXPANSION);
++      if (entity->insideCdata) {
++        const char *start = textStart;
++        result = doCdataSection(parser, parser->m_internalEncoding, &start,
++                                textEnd, &next, XML_FALSE,
++                                XML_ACCOUNT_ENTITY_EXPANSION);
++        if (start) { // i.e. CDATA end reached
++          entity->insideCdata = false;
++          triggerReenter(parser);
++        }
++      } else
++        result = doContent(parser, openEntity->startTagLevel,
++                           parser->m_internalEncoding, textStart, textEnd,
++                           &next, XML_FALSE, XML_ACCOUNT_ENTITY_EXPANSION);
+     }
+ 
+     if (result != XML_ERROR_NONE)
+       return result;
++
++    assert(next != NULL);
++
+     // Check if entity is complete, if not, mark down how much of it is
+     // processed
+-    if (textEnd != next
++    if ((textEnd != next || entity->insideCdata)
+         && (parser->m_parsingStatus.parsing == XML_SUSPENDED
+             || (parser->m_parsingStatus.parsing == XML_PARSING
+                 && parser->m_reenter))) {

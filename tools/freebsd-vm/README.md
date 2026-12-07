@@ -62,7 +62,7 @@ docker rm nomercy-freebsd-vm
 probe in `/tmp/real-vulkan-loader`. Run it inside the project's FreeBSD 14.3
 cross-toolchain container, with `CC`, `CXX`, `CROSS_PREFIX` and the pinned
 Vulkan-Headers source at `/build/vulkan-headers` (1.4.353 when this was
-written; the base image has since moved to 1.4.369 and this tool was not run
+written; the base image has since moved to 1.4.370 and this tool was not run
 again). It uses the official
 Vulkan-Loader `v1.4.353` tag and verifies commit
 `1025d2a5a05018b6dbb41440718af7a7f1153a94`. Tests, code generation and window

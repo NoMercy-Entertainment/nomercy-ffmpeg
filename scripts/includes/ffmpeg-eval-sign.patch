@@ -1,0 +1,59 @@
+FFmpeg 9.1: expressions dropped the minus in front of root, taylor, while, random and randomi,
+from release/9.1 after the n9.1 tag.
+
+  918444b avutil/eval: apply the sign to root, taylor, while, random and
+          randomi
+          A leading minus was dropped for these five functions, so
+          "A - f(x)" was evaluated as "A + f(x)" in every expression
+          option.
+          The commit's test files are left out; the build does not
+          run FATE.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has 918444b (9.1.1).
+
+diff --git a/libavutil/eval.c b/libavutil/eval.c
+index 9b5ad218495c45daff99ca57640b4a1ae080d1a2..a62b9c50ced04543debe311e33e8863e92e9899a 100644
+--- a/libavutil/eval.c
++++ b/libavutil/eval.c
+@@ -256,19 +256,19 @@ static double eval_expr(Parser *p, AVExpr *e)
+ 
+         case e_random: {
+             COMPUTE_NEXT_RANDOM();
+-            return r * (1.0/UINT64_MAX);
++            return e->value * r * (1.0/UINT64_MAX);
+         }
+         case e_randomi: {
+             double min = eval_expr(p, e->param[1]);
+             double max = eval_expr(p, e->param[2]);
+             COMPUTE_NEXT_RANDOM();
+-            return min + (max - min) * r / UINT64_MAX;
++            return e->value * (min + (max - min) * r / UINT64_MAX);
+         }
+         case e_while: {
+             double d = NAN;
+             while (eval_expr(p, e->param[0]))
+                 d=eval_expr(p, e->param[1]);
+-            return d;
++            return e->value * d;
+         }
+         case e_taylor: {
+             double t = 1, d = 0, v;
+@@ -286,7 +286,7 @@ static double eval_expr(Parser *p, AVExpr *e)
+                 t *= x / (i+1);
+             }
+             p->var[id] = var0;
+-            return d;
++            return e->value * d;
+         }
+         case e_root: {
+             int i, j;
+@@ -328,7 +328,7 @@ static double eval_expr(Parser *p, AVExpr *e)
+                 }
+             }
+             p->var[0] = var0;
+-            return -low_v<high_v ? low : high;
++            return e->value * (-low_v<high_v ? low : high);
+         }
+         default: {
+             double d = eval_expr(p, e->param[0]);

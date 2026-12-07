@@ -43,7 +43,7 @@ ENV ffmpeg_version=9.1 \
     libXfixed_version=6.0.2 \
     libdrm_version=2.4.134 \
     harfbuzz_version=15.2.0 \
-    vulkan_headers_version=1.4.369 \
+    vulkan_headers_version=1.4.370 \
     libudfread_version=1.2.0 \
     libvorbis_version=1.3.7 \
     libvmaf_version=3.2.1 \
@@ -86,7 +86,7 @@ ENV ffmpeg_version=9.1 \
     leptonica_version=1.87.0 \
     libtesseract_version=5.5.5 \
     sdl2_version=2.32.10 \
-    shaderc_version=2026.4 \
+    shaderc_version=2026.5 \
     spirv_cross_checkout=f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7 \
     libplacebo_version=7.387.0
 
@@ -351,9 +351,11 @@ RUN \
 # Download openssl
 #
 # 4.0.4 (2026-12-01) carries the fixes of OpenSSL's advisories of 2026-11-10,
-# -17 and -24: CVE-2026-88822, -88823, -95691, -95692, -107496 (11-10),
-# -35190, -107493, -124709 (11-17), -107494, -121482, -84784, -84785, -84786
-# (11-24), and the AES-SIV fix a35cd3a5 (CVE-2026-120666).
+# -17, -24 and 2026-12-01: CVE-2026-88822, -88823, -95691, -95692, -107496
+# (11-10), -35190, -107493, -124709 (11-17), -107494, -121482, -84784, -84785,
+# -84786 (11-24), -120665, -120667, -123780 (12-01), and the AES-SIV fix
+# a35cd3a5 (CVE-2026-120666). scripts/08-openssl.sh applies the four security
+# fixes the 4.0 branch has gained after the tag.
 #
 # This is OpenSSL's own release tarball, pinned by the SHA-256 OpenSSL
 # publishes next to it. It is the tree of the tag: each of its 6052 files is
@@ -459,7 +461,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading vulkan-headers" \
-    && fetch-source vulkan-headers-${vulkan_headers_version} 52f17fcae9f1db668bd45318e10c59c181365809da8d8cc7cca67381ffa81885 vulkan-headers \
+    && fetch-source vulkan-headers-${vulkan_headers_version} 9bda11840c629608387b9fd544b199557411a11282467013bd2bdc3d1b966ef1 vulkan-headers \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 
@@ -507,7 +509,7 @@ RUN \
 RUN \
     echo "------------------------------------------------------" \
     && echo "🔄 Start downloading shaderc" \
-    && fetch-source shaderc-${shaderc_version} a5700c2e2361ba7a55ef5212b938576c30cd2d92c66f65e6f5c3e6e655c7eca1 shaderc \
+    && fetch-source shaderc-${shaderc_version}-19dcc644e314 c1bc4871296c3705c9d90b154d7bcea012d3c2d61561cfa6bccf7c9797c3a880 shaderc \
     && echo "✅ Download completed successfully" \
     && echo "------------------------------------------------------"
 

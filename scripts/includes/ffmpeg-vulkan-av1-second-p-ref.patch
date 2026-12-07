@@ -1,0 +1,39 @@
+FFmpeg 9.1: the Vulkan AV1 encoder's picture drifted with two references,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  8db0d5b avcodec/vulkan_encode_av1: name the second P reference
+          consistently
+          The encoder and the frame header disagreed on which picture
+          LAST2 is, so the picture drifted (44.8 dB on the key frame, 12.8
+          dB by frame 299 in the commit's measurement).
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/vulkan_encode_av1.c b/libavcodec/vulkan_encode_av1.c
+index 379b9f2eb9a9a5e82fb096e2dbd070218e741bf0..9f864732df0e3f2a7f7f350ab731cd32aceeed39 100644
+--- a/libavcodec/vulkan_encode_av1.c
++++ b/libavcodec/vulkan_encode_av1.c
+@@ -188,6 +188,7 @@ static int init_pic_params(AVCodecContext *avctx, FFHWBaseEncodePicture *pic,
+ 
+     uint32_t ref_name_mask = 0x0;
+     int name_slots[STD_VIDEO_AV1_REFS_PER_FRAME];
++    int name;
+ 
+     StdVideoAV1Segmentation *segmentation = &ap->segmentation;
+     StdVideoAV1LoopFilter  *loop_filter = &ap->loop_filter;
+@@ -397,10 +398,10 @@ static int init_pic_params(AVCodecContext *avctx, FFHWBaseEncodePicture *pic,
+             }
+             ref = pic->refs[0][pic->nb_refs[0] - 2];
+             ap_ref = ref->codec_priv;
+-            ap->av1pic_info.ref_frame_idx[3] = ap_ref->slot;
+             ap->av1pic_info.ref_order_hint[ap_ref->slot] = ref->display_order - ap_ref->last_idr_frame;
+-//            vpic->ref_frame_ctrl_l0.fields.search_idx1 = AV1_REF_FRAME_GOLDEN;
+-            set_name_slot(ap_ref->av1pic_info.current_frame_id, name_slots, ref_name_mask, 0);
++            /* The header must name the same reference the encoder uses for it. */
++            name = set_name_slot(ap_ref->av1pic_info.current_frame_id, name_slots, ref_name_mask, 0);
++            ap->av1pic_info.ref_frame_idx[name] = ap_ref->slot;
+         }
+         break;
+     case FF_HW_PICTURE_TYPE_B:

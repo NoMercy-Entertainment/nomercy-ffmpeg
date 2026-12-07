@@ -1,0 +1,34 @@
+FFmpeg 9.1: the CAVS decoder reused the coefficients of a block that failed to decode,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  e3f2e92 avcodec/cavsdec: clear the residual after a failed dequant
+          A block that failed to decode left its coefficients behind for
+          the next block's inverse transform.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/cavsdec.c b/libavcodec/cavsdec.c
+index dd00521ed9144694649fe9ce4f33e86f7404587a..7facb3feefcb8da6e9c40d2201a2ee91be734c98 100644
+--- a/libavcodec/cavsdec.c
++++ b/libavcodec/cavsdec.c
+@@ -587,12 +587,13 @@ static int decode_residual_block(AVSContext *h, GetBitContext *gb,
+         level_buf[i] = level;
+         run_buf[i]   = run;
+     }
+-    if ((ret = dequant(h, level_buf, run_buf, block, dequant_mul[qp],
+-                      dequant_shift[qp], i)) < 0)
+-        return ret;
+-    h->cdsp.cavs_idct8_add(dst, block, stride);
++    ret = dequant(h, level_buf, run_buf, block, dequant_mul[qp],
++                  dequant_shift[qp], i);
++    if (ret >= 0)
++        h->cdsp.cavs_idct8_add(dst, block, stride);
++    /* dequant() can write before it fails, so always clear the block */
+     h->bdsp.clear_block(block);
+-    return 0;
++    return ret;
+ }
+ 
+ 

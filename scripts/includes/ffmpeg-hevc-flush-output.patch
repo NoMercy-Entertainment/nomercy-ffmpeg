@@ -1,0 +1,22 @@
+FFmpeg 9.1: the HEVC decoder returned frames of before a flush,
+from release/9.1 after the n9.1 tag.
+
+  2df6dab avcodec/hevc: drop the pending output frames when flushing
+          After a flush (a seek, for one) the decoder still returned frames
+          of before the flush.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has 2df6dab (9.1.1).
+
+diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
+index 95932563f1b3e7f1a4a15d39a4642aec7bdd29d9..6dc2dc0eecf0ca7e0a36f559dba6439b4c3cb75c 100644
+--- a/libavcodec/hevc/hevcdec.c
++++ b/libavcodec/hevc/hevcdec.c
+@@ -4463,6 +4463,7 @@ static av_cold void hevc_decode_flush(AVCodecContext *avctx)
+ {
+     HEVCContext *s = avctx->priv_data;
+     ff_hevc_flush_dpb(s);
++    av_container_fifo_drain(s->output_fifo, av_container_fifo_can_read(s->output_fifo));
+     ff_hevc_reset_sei(&s->sei);
+     ff_dovi_ctx_flush(&s->dovi_ctx);
+     av_buffer_unref(&s->rpu_buf);

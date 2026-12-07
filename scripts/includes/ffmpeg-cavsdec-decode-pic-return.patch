@@ -1,0 +1,27 @@
+FFmpeg 9.1: the CAVS decoder reported a picture that failed to decode as decoded,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  72833c7 avcodec/cavsdec: check decode_pic() return value
+          A picture that failed to decode was reported as consumed, with
+          no frame and no error.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/cavsdec.c b/libavcodec/cavsdec.c
+index 7facb3feefcb8da6e9c40d2201a2ee91be734c98..d9561adcb18a88cdf986c3e5fa319e7dcc1add55 100644
+--- a/libavcodec/cavsdec.c
++++ b/libavcodec/cavsdec.c
+@@ -1317,8 +1317,9 @@ static int cavs_decode_frame(AVCodecContext *avctx, AVFrame *rframe,
+             if (!h->got_keyframe)
+                 break;
+             h->stc = stc;
+-            if (decode_pic(h))
+-                break;
++            ret = decode_pic(h);
++            if (ret < 0)
++                return ret;
+             *got_frame = 1;
+             if (h->cur.f->pict_type != AV_PICTURE_TYPE_B) {
+                 if (h->DPB[!h->low_delay].f->data[0]) {

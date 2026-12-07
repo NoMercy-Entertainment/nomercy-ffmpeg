@@ -1,0 +1,32 @@
+OpenSSL 4.0.4: the name-constraint check read a URI subjectAltName with an
+embedded NUL as a shorter string, from the 4.0 stable branch.
+
+  23f87f6395 Reject URI subjectAltNames with an embedded NUL in nc_uri()
+             (2026-12-05)
+             Certificate verification: a URI name with a NUL byte in it was
+             handed to a function that stops at the NUL, so a name
+             constraint was checked against the part before it. Such a name
+             is now refused. It has no CVE id.
+             The commit's test files are left out; the build does not run
+             OpenSSL's tests.
+             scripts/08-openssl.sh applies this file and checks that the fix
+             is in the tree afterwards.
+
+Drop this file when OpenSSL is bumped to a release that has 23f87f6395
+(4.0.5 or newer).
+
+diff --git a/crypto/x509/v3_ncons.c b/crypto/x509/v3_ncons.c
+index 5f2710e9f5077..1ab333e597dda 100644
+--- a/crypto/x509/v3_ncons.c
++++ b/crypto/x509/v3_ncons.c
+@@ -785,6 +785,10 @@ static int nc_uri(ASN1_IA5STRING *uri, ASN1_IA5STRING *base)
+     int hostlen;
+     int ret;
+ 
++    /* OSSL_parse_url() takes a C string: reject embedded NULs. */
++    if (uri->length > 0 && memchr(uri->data, 0, uri->length) != NULL)
++        return X509_V_ERR_UNSUPPORTED_NAME_SYNTAX;
++
+     if ((uri_copy = OPENSSL_strndup((const char *)uri->data, uri->length)) == NULL)
+         return X509_V_ERR_UNSPECIFIED;
+ 

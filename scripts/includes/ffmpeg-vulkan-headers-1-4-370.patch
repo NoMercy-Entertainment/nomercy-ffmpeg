@@ -1,0 +1,29 @@
+FFmpeg 9.1: FFmpeg 9.1 does not build against Vulkan-Headers 1.4.370,
+from FFmpeg's master.
+
+  8538c65 avutil/hwcontext_vulkan: fix build with Vulkan-Headers 1.4.370
+          Vulkan-Headers 1.4.370 no longer define
+          VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME (the extension is
+          disabled in the registry), and FFmpeg 9.1 uses that name without
+          a guard, so libavutil does not compile against the headers this
+          build has. The fix writes the extension's name as a string.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavutil/hwcontext_vulkan.c b/libavutil/hwcontext_vulkan.c
+index 023b11224ea06c94d9d422840f047bb7c1d31867..fd3c41b46e32c35d170914d8a37ec536fa447111 100644
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -760,7 +760,9 @@ static const VulkanOptExtension optional_instance_exts[] = {
+ 
+ static const VulkanOptExtension optional_device_exts[] = {
+     /* Misc or required by other extensions */
+-    { VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,               FF_VK_EXT_PORTABILITY_SUBSET     },
++    /* Disabled in the registry and dropped from the headers, but existing
++     * portability implementations still expose it and require it enabled */
++    { "VK_KHR_portability_subset",                            FF_VK_EXT_PORTABILITY_SUBSET     },
+     { VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,                  FF_VK_EXT_PUSH_DESCRIPTOR        },
+     { VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME,              FF_VK_EXT_DEVICE_DRM             },
+     { VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME,              FF_VK_EXT_ATOMIC_FLOAT           },

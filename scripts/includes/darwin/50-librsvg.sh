@@ -8,10 +8,10 @@ fi
 LIBRSVG_VERSION=2.63.4
 GLIB_VERSION=2.90.2
 CAIRO_VERSION=1.18.6
-PANGO_VERSION=1.58.2
+PANGO_VERSION=1.58.3
 GDK_PIXBUF_VERSION=2.44.8
 PIXMAN_VERSION=0.46.4
-LIBFFI_VERSION=3.8.2
+LIBFFI_VERSION=3.8.3
 PCRE2_VERSION=10.49
 
 # Store original flags
@@ -35,7 +35,7 @@ build_libffi() {
     rm -rf libffi libffi-${LIBFFI_VERSION}
     
     # Use tarball release which includes pre-generated configure script
-    if ! fetch-pinned libffi.tar.gz a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92 \
+    if ! fetch-pinned libffi.tar.gz ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2 \
         https://github.com/NoMercy-CI-Mirrors/sources/releases/download/libffi-${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz \
         https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz; then
         log "libffi ${LIBFFI_VERSION}: no source served the pinned tarball"
@@ -168,6 +168,20 @@ build_glib2() {
     fi
     if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusprivate.c) -ne 1 ]]; then
         log "glib2 ${GLIB_VERSION}: the GDBus read-buffer fix (CVE-2026-140063) is not in gio/gdbusprivate.c after applying the patch"
+        exit 1
+    fi
+
+    # CVE-2026-86469 (g_file_replace with G_FILE_CREATE_REPLACE_DESTINATION):
+    # the fix is on glib's main branch since 2026-11-30 and in no release.
+    # Same rule.
+    if [[ $(grep -c 'g_assert (!replace_destination_set);' gio/glocalfileoutputstream.c) -ne 1 ]]; then
+        git apply /scripts/includes/glib-replace-destination-overwrite.patch || {
+            log "glib2 ${GLIB_VERSION}: glib-replace-destination-overwrite.patch does not apply"
+            exit 1
+        }
+    fi
+    if [[ $(grep -c 'g_assert (!replace_destination_set);' gio/glocalfileoutputstream.c) -ne 1 ]]; then
+        log "glib2 ${GLIB_VERSION}: the replace-destination fix (CVE-2026-86469) is not in gio/glocalfileoutputstream.c after applying the patch"
         exit 1
     fi
 
@@ -420,7 +434,7 @@ build_pango() {
     
     cd /build
     if [[ ! -d pango ]]; then
-        fetch-source pango-${PANGO_VERSION}-darwin d819eae9edf5256b7150a7139fe1bc7ed5503d4e937de381fc7e0f8238b63c81 pango || {
+        fetch-source pango-${PANGO_VERSION}-darwin 8443c529422b094df73f291c0455608b6bfc9999e4e492766d017930e1f94e8b pango || {
             log "pango: fetching the source failed"
             exit 1
         }

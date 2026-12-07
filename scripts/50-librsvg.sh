@@ -8,10 +8,10 @@ fi
 #region Set library versions
 LIBPCRE2_VERSION="10.49"
 LIBGLIB_VERSION="2.90.2"
-LIBFFI_VERSION="3.8.2"
+LIBFFI_VERSION="3.8.3"
 LIBPIXMAN_VERSION="0.46.4"
 LIBCAIRO_VERSION="1.18.6"
-LIBPANGO_VERSION="1.58.2"
+LIBPANGO_VERSION="1.58.3"
 LIBGDKPIXBUF_VERSION="2.44.8"
 LIBRSVG_VERSION="2.63.4"
 #endregion
@@ -165,6 +165,21 @@ if [ ${TARGET_OS} == "windows" ]; then
 		log "Error: the duplicate check (CVE-2026-137992) is not in expat lib/xmlparse.c after applying the patch"
 		exit 1
 	fi
+	# CVE-2026-141595 and CVE-2026-141596: both fixes were merged into expat's
+	# master on 2026-12-02 and are in no release. Same rule, in this order
+	# (each is the upstream change on top of the one before it).
+	patch -p2 --fuzz=0 --forward </scripts/includes/expat-valueless-default-attributes.patch \
+		|| { log "Error: expat-valueless-default-attributes.patch does not apply to expat 2.11.0"; exit 1; }
+	if [[ $(grep -c 'storeAtts can skip valueless declarations' lib/xmlparse.c) -ne 1 ]]; then
+		log "Error: the valueless-attribute index (CVE-2026-141595) is not in expat lib/xmlparse.c after applying the patch"
+		exit 1
+	fi
+	patch -p2 --fuzz=0 --forward </scripts/includes/expat-cdata-entity-suspend.patch \
+		|| { log "Error: expat-cdata-entity-suspend.patch does not apply to expat 2.11.0"; exit 1; }
+	if [[ $(grep -c 'if (start) { // i.e. CDATA end reached' lib/xmlparse.c) -ne 1 ]]; then
+		log "Error: the CDATA suspension fix (CVE-2026-141596) is not in expat lib/xmlparse.c after applying the patch"
+		exit 1
+	fi
 
 	./configure --prefix=${PREFIX} \
 		--host=${CROSS_PREFIX%-} \
@@ -241,13 +256,13 @@ rm -rf /build/pixman
 
 #region libffi (glib's closures and callbacks)
 # From its release tarball into the prefix, and not from glib's own wrap: that
-# wrap is libffi 3.5.2 (the meson wrap database stops at 3.8.0), and 3.8.1 and
-# 3.8.2 fix argument passing on x86-64 and aarch64 among others (the 3.8.2
-# notes list GHSA advisories for both). glib finds this one through
+# wrap is libffi 3.5.2 (the meson wrap database stops at 3.8.0), and 3.8.1 to
+# 3.8.3 fix argument passing on x86-64 and aarch64 among others (the 3.8.2
+# and 3.8.3 notes list GHSA advisories for both). glib finds this one through
 # pkg-config; the check after glib's configure makes sure it did.
 cd /build
 rm -rf libffi
-fetch-pinned libffi.tar.gz a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92 \
+fetch-pinned libffi.tar.gz ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2 \
 	https://github.com/NoMercy-CI-Mirrors/sources/releases/download/libffi-${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz \
 	https://github.com/libffi/libffi/releases/download/v${LIBFFI_VERSION}/libffi-${LIBFFI_VERSION}.tar.gz || exit 1
 tar -xzf libffi.tar.gz && rm libffi.tar.gz && mv libffi-${LIBFFI_VERSION} libffi
@@ -326,6 +341,18 @@ if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusp
 fi
 if [[ $(grep -c 'g_try_realloc (worker->read_buffer, allocated_size)' gio/gdbusprivate.c) -ne 1 ]]; then
 	log "glib ${LIBGLIB_VERSION}: the GDBus read-buffer fix (CVE-2026-140063) is not in gio/gdbusprivate.c after applying the patch"
+	exit 1
+fi
+
+# CVE-2026-86469 (g_file_replace with G_FILE_CREATE_REPLACE_DESTINATION): the
+# fix is on glib's main branch since 2026-11-30 and in no release. Same rule.
+if [[ $(grep -c 'g_assert (!replace_destination_set);' gio/glocalfileoutputstream.c) -ne 1 ]] \
+	&& ! git apply /scripts/includes/glib-replace-destination-overwrite.patch; then
+	log "glib ${LIBGLIB_VERSION}: glib-replace-destination-overwrite.patch does not apply"
+	exit 1
+fi
+if [[ $(grep -c 'g_assert (!replace_destination_set);' gio/glocalfileoutputstream.c) -ne 1 ]]; then
+	log "glib ${LIBGLIB_VERSION}: the replace-destination fix (CVE-2026-86469) is not in gio/glocalfileoutputstream.c after applying the patch"
 	exit 1
 fi
 
@@ -597,7 +624,7 @@ cd /build
 
 if [ ! -d "/build/pango" ]; then
 	echo "Downloading pango..."
-	fetch-source pango-${LIBPANGO_VERSION} 1e18254b1e56004fbfbdf554aa01dfd0f9be8eb12c79bc32afc9034938027a15 pango || exit 1
+	fetch-source pango-${LIBPANGO_VERSION} 9e08bfad6333ecad3e33fc07a606e05052f3ffd854350bbb3e5bd4559be7a4d6 pango || exit 1
 fi
 
 cd /build/pango

@@ -1,0 +1,44 @@
+FFmpeg 9.1: the LCEVC bitstream reader refused an encoded data block that has no residuals,
+from release/9.1 after the n9.1 tag.
+
+  c74d46f avcodec/cbs_lcevc: fix parsing encoded data blocks with no
+          residuals
+          cbs_lcevc is compiled here: the lcevc_metadata bitstream filter
+          selects it.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has c74d46f (9.1.1).
+
+diff --git a/libavcodec/cbs_lcevc_syntax_template.c b/libavcodec/cbs_lcevc_syntax_template.c
+index cfc7a5c0dafb6a4b4e60fbfdce7f4fbf3b87ef83..1c7aeb63ddc080236b57896cc93af83659287cb7 100644
+--- a/libavcodec/cbs_lcevc_syntax_template.c
++++ b/libavcodec/cbs_lcevc_syntax_template.c
+@@ -288,20 +288,21 @@ LCEVC_BLOCK_FUNC(encoded_data, (CodedBitstreamContext *ctx, RWContext *rw,
+     CHECK(FUNC(byte_alignment)(ctx, rw));
+ 
+ #ifdef READ
+-    if (!ff_cbs_h2645_read_more_rbsp_data(rw))
+-        return AVERROR_INVALIDDATA;
+-
+     int pos = get_bits_count(rw) - start;
+     int len = state->payload_size;
+ 
++    // The process block is size-delimited and may contain only chunk flags,
++    // with no residual data when all chunks are empty.
+     current->data_offset = get_bits_count(rw) / 8;
+     current->data_size = len - pos / 8;
+     skip_bits_long(rw, current->data_size * 8);
+ #else
+-    err = ff_cbs_h2645_write_slice_data(ctx, rw, current->data,
+-                                     current->data_size, 0);
+-    if (err < 0)
+-        return err;
++    if (current->data_size) {
++        err = ff_cbs_h2645_write_slice_data(ctx, rw, current->data,
++                                            current->data_size, 0);
++        if (err < 0)
++            return err;
++    }
+ #endif
+ 
+     av_refstruct_replace(&current->sc, priv->sc);

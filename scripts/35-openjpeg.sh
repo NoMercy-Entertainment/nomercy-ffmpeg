@@ -59,6 +59,14 @@ if [[ $(grep -c 'l_step_l <= UINT_MAX / l_tcp->numlayers' src/lib/openjp2/pi.c) 
     log "Error: the overflow check (CVE-2026-6192) is not in openjpeg src/lib/openjp2/pi.c after applying the patch"
     exit 1
 fi
+# An out-of-bounds write in the decoder (opj_j2k_read_sod, upstream issue
+# 1620; no CVE id): the fix is on openjpeg's master since 2026-02-10 and in no
+# release. Same rule.
+git apply /scripts/includes/openjpeg-read-sod-tile-part-index.patch || { log "Error: openjpeg-read-sod-tile-part-index.patch does not apply to openjpeg"; exit 1; }
+if [[ $(grep -c 'l_current_tile_part <$' src/lib/openjp2/j2k.c) -ne 1 ]]; then
+    log "Error: the tile-part index check is not in openjpeg src/lib/openjp2/j2k.c after applying the patch"
+    exit 1
+fi
 mkdir build && cd build
 cmake -S .. -B . \
     ${CMAKE_COMMON_ARG} \

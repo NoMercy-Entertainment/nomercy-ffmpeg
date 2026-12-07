@@ -22,15 +22,38 @@ export CFLAGS="${CFLAGS} -fno-strict-aliasing"
 export CXXFLAGS="${CXXFLAGS} -fno-strict-aliasing"
 cd /build/openssl
 
-# The one memory fix on OpenSSL's 4.0 branch after the 4.0.4 tag: a read past
-# the input in the ARMv8 AES-CBC-HMAC-SHA512 code (the patch file has the
-# details). The patch must apply, and the fix must be in the tree afterwards.
-git apply /scripts/includes/openssl-aes-sha512-armv8-epilog.patch \
-    || { log "Error: openssl-aes-sha512-armv8-epilog.patch does not apply to OpenSSL ${openssl_version}"; exit 1; }
-if [[ $(grep -c 'no aes block left: do not read past the input' crypto/aes/asm/aes-sha512-armv8.pl) -ne 1 ]]; then
-    log "Error: the read-past-the-input fix is not in crypto/aes/asm/aes-sha512-armv8.pl after applying the patch"
-    exit 1
-fi
+# The security and memory fixes OpenSSL's 4.0 branch has gained after the
+# 4.0.4 tag (they will be 4.0.5; none has a CVE id). Each patch file has the
+# details. A patch must apply, and its fix must be in the tree afterwards:
+#
+#   b8dc0beffe  a read past the input in the ARMv8 AES-CBC-HMAC-SHA512 code
+#   8bd1118eb0  a server used a freed SSL_CTX after a callback replaced it
+#   89f47a5268  a server built with ECH overwrote the TLS 1.2 downgrade
+#               sentinel of its ServerHello
+#   23f87f6395  a URI subjectAltName with an embedded NUL passed the name
+#               constraint check as a shorter name
+#
+# Not taken: the two commits that move the perlasm constants of the Windows
+# builds to read-only data (hardening, no fault in use), the QUIC fixes
+# (FFmpeg uses no QUIC) and a leak in PKCS#7.
+#
+# openssl_fix <patch file> <file it changes> <line only the fixed file has>
+openssl_fix() {
+    git apply "/scripts/includes/$1" \
+        || { log "Error: $1 does not apply to OpenSSL ${openssl_version}"; exit 1; }
+    if [[ $(grep -cF -- "$3" "$2") -ne 1 ]]; then
+        log "Error: $2 does not have the fix after applying $1"
+        exit 1
+    fi
+}
+openssl_fix openssl-aes-sha512-armv8-epilog.patch crypto/aes/asm/aes-sha512-armv8.pl \
+    'no aes block left: do not read past the input'
+openssl_fix openssl-ssl-ctx-after-callbacks.patch ssl/statem/extensions.c \
+    'The callback may have called SSL_set_SSL_CTX(), which can free the'
+openssl_fix openssl-ech-downgrade-sentinel.patch ssl/statem/statem_srvr.c \
+    'the last 8 bytes of the server random may hold the downgrade'
+openssl_fix openssl-nc-uri-embedded-nul.patch crypto/x509/v3_ncons.c \
+    'OSSL_parse_url() takes a C string: reject embedded NULs'
 
 ./Configure threads zlib no-shared enable-camellia enable-ec enable-srp --prefix=${PREFIX} ${OPENSSL_TARGET} --libdir=${PREFIX}/lib \
     --cross-compile-prefix='' 2>&1 | log

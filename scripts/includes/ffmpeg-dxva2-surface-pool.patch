@@ -1,0 +1,42 @@
+FFmpeg 9.1: DXVA2 and D3D11VA decoding failed with a surface pool of more than 127 surfaces,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  35ce570 avcodec/dxva2: limit the surface pool to 127 surfaces
+          Windows. A pool of more than 127 surfaces ran into an assert
+          (H.264, HEVC, VP8, VP9), and AV1 decoded wrong on an AMD RX 9070
+          XT with a surface index of 127 or higher.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/dxva2.c b/libavcodec/dxva2.c
+index 6919d52680ac07977c64d170a829287779e46b8f..5a23cfc4ffda25f24745e33dceda84e7e3177c21 100644
+--- a/libavcodec/dxva2.c
++++ b/libavcodec/dxva2.c
+@@ -692,6 +692,11 @@ int ff_dxva2_common_frame_params(AVCodecContext *avctx,
+     return 0;
+ }
+ 
++/* The H.264, HEVC and VP9 picture parameters index surfaces with 7 bits and
++ * reserve 127 as the invalid index. The AV1 specification uses 8 bits with 255
++ * as the invalid index, but indices >= 127 don't work on real hardware. */
++#define DXVA_MAX_SURFACES 127
++
+ int ff_dxva2_decode_init(AVCodecContext *avctx)
+ {
+     FFDXVASharedContext *sctx = DXVA_SHARED_CONTEXT(avctx);
+@@ -720,6 +725,13 @@ int ff_dxva2_decode_init(AVCodecContext *avctx)
+         goto fail;
+     }
+ 
++    if (frames_ctx->initial_pool_size > DXVA_MAX_SURFACES) {
++        av_log(avctx, AV_LOG_ERROR, "The pool has %d surfaces, DXVA can address at most %d\n",
++               frames_ctx->initial_pool_size, DXVA_MAX_SURFACES);
++        ret = AVERROR(EINVAL);
++        goto fail;
++    }
++
+ #if CONFIG_D3D11VA
+     if (sctx->pix_fmt == AV_PIX_FMT_D3D11) {
+         AVD3D11VADeviceContext *device_hwctx = frames_ctx->device_ctx->hwctx;

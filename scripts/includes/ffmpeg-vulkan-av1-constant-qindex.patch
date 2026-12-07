@@ -1,0 +1,28 @@
+FFmpeg 9.1: the Vulkan AV1 encoder passed a constant quantizer with rate control on,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  ea624d1 avcodec/vulkan_encode_av1: zero constantQIndex when rate control
+          is on
+          Vulkan requires 0 there unless rate control is disabled; on
+          NVIDIA every frame decoded with an error and quality fell as the
+          bitrate rose.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/vulkan_encode_av1.c b/libavcodec/vulkan_encode_av1.c
+index 9f864732df0e3f2a7f7f350ab731cd32aceeed39..e5d88803a490d7d3d0278ebfe8c59d1d69e76f3f 100644
+--- a/libavcodec/vulkan_encode_av1.c
++++ b/libavcodec/vulkan_encode_av1.c
+@@ -453,6 +453,10 @@ static int init_pic_params(AVCodecContext *avctx, FFHWBaseEncodePicture *pic,
+         .primaryReferenceCdfOnly = 0,
+         .generateObuExtensionHeader = 0,
+     };
++    /* With rate control on, the driver picks the quantiser; constantQIndex must be 0
++     * (VUID-vkCmdEncodeVideoKHR-constantQIndex-10320). */
++    if (ctx->opts.rc_mode != VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR)
++        ap->vkav1pic_info.constantQIndex = 0;
+     encode_info->pNext = &ap->vkav1pic_info;
+ 
+     for (int i = 0; i < FF_ARRAY_ELEMS(ap->vkav1pic_info.referenceNameSlotIndices); i++)

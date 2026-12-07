@@ -1,0 +1,28 @@
+FFmpeg 9.1: the DASH demuxer used the segment bounds of the manifest before the refresh,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  b9fada3 avformat/dashdec: compute segment bounds after refreshing
+          manifest
+          Live DASH: segments that only the refreshed manifest has were
+          treated as not yet available.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavformat/dashdec.c b/libavformat/dashdec.c
+index c8a6d47cbdbe82eb7c6919474a9711d1c2bbe17f..6e4cb47e7576c4af2ecfbc154c216c24d84647f1 100644
+--- a/libavformat/dashdec.c
++++ b/libavformat/dashdec.c
+@@ -1732,7 +1732,10 @@ static struct fragment *get_current_fragment(struct representation *pls)
+         if (pls->timelines || pls->fragments) {
+             refresh_manifest(pls->parent);
+         }
+-        if (pls->cur_seq_no <= min_seq_no) {
++        min_seq_no = calc_min_seg_no(pls->parent, pls);
++        max_seq_no = calc_max_seg_no(pls, c);
++
++        if (pls->cur_seq_no < min_seq_no) {
+             av_log(pls->parent, AV_LOG_VERBOSE, "old fragment: cur[%"PRId64"] min[%"PRId64"] max[%"PRId64"]\n", (int64_t)pls->cur_seq_no, min_seq_no, max_seq_no);
+             pls->cur_seq_no = calc_cur_seg_no(pls->parent, pls);
+         } else if (pls->cur_seq_no > max_seq_no) {

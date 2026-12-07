@@ -1,0 +1,32 @@
+FFmpeg 9.1: the CAF demuxer misread a constant-bitrate packet table that comes before the data chunk,
+from release/9.1 after the n9.1 tag.
+
+  88863b6 avformat/cafdec: fix CBR packet tables before the data chunk
+          Also stops a packet count that would overflow the 64-bit size
+          arithmetic of the packet table (AVERROR_INVALIDDATA).
+          The commit's test files are left out; the build does not
+          run FATE.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has 88863b6 (9.1.1).
+
+diff --git a/libavformat/cafdec.c b/libavformat/cafdec.c
+index ed86c09243867c6cee1c9f28b6d31c1a70767170..8f9c14b194622d97cf446a695b3ee53f3808cf83 100644
+--- a/libavformat/cafdec.c
++++ b/libavformat/cafdec.c
+@@ -294,7 +294,14 @@ static int read_pakt_chunk(AVFormatContext *s, int64_t size)
+         if (!num_packets) {
+             if (caf->data_size < 0)
+                 return AVERROR_INVALIDDATA;
+-            num_packets = caf->data_size / caf->bytes_per_packet;
++            if (caf->data_size)
++                num_packets = caf->data_size / caf->bytes_per_packet;
++            else /* no data chunk yet */
++                num_packets = st->nb_frames / caf->frames_per_packet +
++                              !!(st->nb_frames % caf->frames_per_packet);
++            if (num_packets > INT64_MAX / FFMAX(caf->bytes_per_packet,
++                                                caf->frames_per_packet))
++                return AVERROR_INVALIDDATA;
+         }
+         st->duration = caf->frames_per_packet * num_packets - priming;
+         pos          = caf-> bytes_per_packet * num_packets;

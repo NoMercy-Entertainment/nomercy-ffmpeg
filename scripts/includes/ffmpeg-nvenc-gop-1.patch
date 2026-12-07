@@ -1,0 +1,28 @@
+FFmpeg 9.1: NVENC refused a GOP size of 1,
+from release/9.1 after the n9.1 tag.
+
+  79619c5 avcodec/nvenc: treat a GOP size of 1 as intra-only
+          With -g 1 the driver refused to open the encoder ("Gop Length
+          should be greater than number of B frames + 1"), also with
+          -bf 0.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has 79619c5 (9.1.1).
+
+diff --git a/libavcodec/nvenc.c b/libavcodec/nvenc.c
+index 6e7331405f379f754d4897755a7e3f697744a873..b73c96b575c1239513be954b246674a8a0aa19c5 100644
+--- a/libavcodec/nvenc.c
++++ b/libavcodec/nvenc.c
+@@ -1780,10 +1780,10 @@ static av_cold int nvenc_setup_encoder(AVCodecContext *avctx)
+         }
+     }
+ 
+-    if (avctx->gop_size > 0) {
++    if (avctx->gop_size > 1) {
+         // only overwrite preset if a GOP size was selected as input
+         ctx->encode_config.gopLength = avctx->gop_size;
+-    } else if (avctx->gop_size == 0) {
++    } else if (avctx->gop_size >= 0) {
+         ctx->encode_config.frameIntervalP = 0;
+         ctx->encode_config.gopLength = 1;
+     }

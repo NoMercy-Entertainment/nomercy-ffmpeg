@@ -1,0 +1,23 @@
+FFmpeg 9.1: the Vulkan AV1 encoder wrote key frames that do not decode,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  c422dfd avcodec/vulkan_encode_av1: use PRIMARY_REF_NONE for key frames
+          On NVIDIA every key frame, and everything after it, was
+          undecodable at ordinary bitrates.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/vulkan_encode_av1.c b/libavcodec/vulkan_encode_av1.c
+index 67d81d189b6f281f272d23c5bc1602531cfeaf1c..379b9f2eb9a9a5e82fb096e2dbd070218e741bf0 100644
+--- a/libavcodec/vulkan_encode_av1.c
++++ b/libavcodec/vulkan_encode_av1.c
+@@ -355,6 +355,7 @@ static int init_pic_params(AVCodecContext *avctx, FFHWBaseEncodePicture *pic,
+         av_assert0(pic->nb_refs[0] == 0 || pic->nb_refs[1]);
+         ap->av1pic_info.frame_type = STD_VIDEO_AV1_FRAME_TYPE_KEY;
+         ap->av1pic_info.refresh_frame_flags = 0xFF;
++        ap->av1pic_info.primary_ref_frame = STD_VIDEO_AV1_PRIMARY_REF_NONE;
+         quantization->base_q_idx = enc->q_idx_idr;
+         ap->slot = 0;
+         ap->last_idr_frame = pic->display_order;

@@ -1,0 +1,33 @@
+FFmpeg 9.1: the native Opus encoder shifted a 32-bit value by 32 bits,
+from FFmpeg's master; it is in 9.0.3 and not in 9.1.
+
+  b21727a avcodec/opus/rc: avoid a 32-bit shift when flushing raw bits
+          Undefined behaviour in the native Opus encoder: a 32-bit value
+          shifted by 32 at the end of a frame.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has this fix; the
+script skips it by itself once the source carries it.
+
+diff --git a/libavcodec/opus/rc.c b/libavcodec/opus/rc.c
+index 57ac272934d9aeca8279d9d73c47bbf9aad10287..f64078af3d2049e38b5ad559c01705e907553cbf 100644
+--- a/libavcodec/opus/rc.c
++++ b/libavcodec/opus/rc.c
+@@ -163,7 +163,7 @@ void ff_opus_rc_put_raw(OpusRangeCoder *rc, uint32_t val, uint32_t count)
+     const int to_write = FFMIN(32 - rc->rb.cachelen, count);
+ 
+     rc->total_bits += count;
+-    rc->rb.cacheval |= av_zero_extend(val, to_write) << rc->rb.cachelen;
++    rc->rb.cacheval |= (to_write < 32 ? av_zero_extend(val, to_write) : val) << rc->rb.cachelen;
+     rc->rb.cachelen = (rc->rb.cachelen + to_write) % 32;
+ 
+     if (!rc->rb.cachelen && count) {
+@@ -171,7 +171,7 @@ void ff_opus_rc_put_raw(OpusRangeCoder *rc, uint32_t val, uint32_t count)
+         rc->rb.bytes    += 4;
+         rc->rb.position -= 4;
+         rc->rb.cachelen = count - to_write;
+-        rc->rb.cacheval = av_zero_extend(val >> to_write, rc->rb.cachelen);
++        rc->rb.cacheval = to_write < 32 ? av_zero_extend(val >> to_write, rc->rb.cachelen) : 0;
+         av_assert0(rc->rng_cur < rc->rb.position);
+     }
+ }

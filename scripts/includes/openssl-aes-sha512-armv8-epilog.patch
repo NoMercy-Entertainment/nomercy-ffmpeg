@@ -4,8 +4,7 @@ its input in the encrypt epilog, from the 4.0 stable branch.
   b8dc0beffe aes-sha512-armv8: do not read past the input in the encrypt
              epilog (2026-12-01)
              A read of a few bytes behind the caller's buffer. It has no CVE
-             id. 4.0.4 was tagged the same day without it; it is the only
-             memory fix on the branch after the tag. Used on the three ARM
+             id. 4.0.4 was tagged the same day without it. Used on the three ARM
              builds; the file is not assembled anywhere else.
              scripts/08-openssl.sh applies this file and checks that the fix
              is in the tree afterwards.

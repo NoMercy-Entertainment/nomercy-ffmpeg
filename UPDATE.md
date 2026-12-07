@@ -57,29 +57,78 @@
     (AES-SIV). One of them reaches FFmpeg as shipped: CVE-2026-123780, a
     TLS or DTLS **server** that keeps every ClientHello of a connection
     without limit. FFmpeg is that server with `-listen` on `tls`/`https`
-    and in the WHIP muxer. On top of the tag the build applies the one
-    memory fix OpenSSL's 4.0 branch has gained since: a read past the input
-    in the ARMv8 AES-CBC-HMAC-SHA512 code
-    (`scripts/includes/openssl-aes-sha512-armv8-epilog.patch`, `b8dc0be`).
+    and in the WHIP muxer. On top of the tag the build applies the four
+    security and memory fixes OpenSSL's 4.0 branch has gained since (they
+    will be 4.0.5; none has a CVE id; `scripts/08-openssl.sh`): a read past
+    the input in the ARMv8 AES-CBC-HMAC-SHA512 code (`b8dc0be`), a server
+    that used a freed `SSL_CTX` after a callback replaced it (`8bd1118`), a
+    server built with ECH that overwrote the TLS 1.2 downgrade sentinel of
+    its ServerHello (`89f47a5`), and a URI subjectAltName with an embedded
+    NUL that passed the name-constraint check as a shorter name (`23f87f6`).
     Two records of 2026-11-18 that no advisory names (CVE-2026-121481,
     CVE-2026-95690) are not fixed in 4.0.4 and stay in
     `docs/security/known-unfixed.md`.
   - **expat 2.10.0 -> 2.11.0** (Windows x64 only), which fixes
-    CVE-2026-124317, -128241 and -134703; and CVE-2026-137992 is fixed with
-    the commit of expat's master (`ae1ada35`), which is in no release.
-  - **glib 2.90.2: CVE-2026-140063** (GDBus) is fixed with the commit of
-    glib's main branch (`9e91282`), which is in no stable release. Nothing
-    in this build opens a D-Bus connection; the fix is taken because it
-    exists.
-  - **FFmpeg 9.1: three fixes of the `release/9.1` branch** that came after
+    CVE-2026-124317, -128241 and -134703. Three more are fixed with the
+    commits of expat's master, which are in no release: CVE-2026-137992
+    (`ae1ada35`), CVE-2026-141595 (processing time with many `#IMPLIED`
+    attributes, `8c34d959`) and CVE-2026-141596 (a NULL dereference when a
+    handler suspends the parser inside a CDATA section of an internal
+    entity, `c30aaa27` and the two commits before it). The last two were
+    merged upstream on 2026-12-02.
+  - **glib 2.90.2: CVE-2026-140063** (GDBus) and **CVE-2026-86469**
+    (`g_file_replace()` with `G_FILE_CREATE_REPLACE_DESTINATION` could go on
+    to overwrite the file in place) are fixed with the commits of glib's
+    main branch (`9e91282`, `375b6994`), which are in no stable release.
+    Nothing in this build opens a D-Bus connection; the fixes are taken
+    because they exist. The second commit does not apply to 2.90.2 as it is
+    (glib's main had every tab removed from the file); the patch here is
+    the same change against the 2.90.2 file.
+  - **libffi 3.8.2 -> 3.8.3** and **pango 1.58.2 -> 1.58.3** (both released
+    2026-12-04, neither with a CVE id). libffi: about seventy advisories of
+    its own, among them wrong argument passing and stack bytes leaking into
+    a returned struct on x86-64 and AArch64. pango: a buffer overflow with
+    letter-spacing attributes and an out-of-bounds write with attribute
+    ranges it did not check; librsvg hands the text attributes of an SVG to
+    pango.
+  - **FFmpeg 9.1: nine fixes of the `release/9.1` branch** that came after
     the 9.1 tag (they will be 9.1.1): the CAF demuxer rejects out-of-range
-    priming and remainder frame counts, an HTTP response without a length
-    that ends cleanly is the end of the file and not an I/O error, and the
-    libx265 encoder reports its frame reordering (`has_b_frames`). None has
-    a CVE id.
+    priming and remainder frame counts, reads a constant-bitrate packet
+    table that comes before the data (with a check on a packet count that
+    would overflow) and keeps its place in a file read from a pipe; an HTTP
+    response without a length that ends cleanly is the end of the file and
+    not an I/O error; the libx265 encoder reports its frame reordering
+    (`has_b_frames`); the LCEVC bitstream reader accepts a block without
+    residuals; expressions no longer drop the minus in front of `root`,
+    `taylor`, `while`, `random` and `randomi`; the HEVC decoder returns no
+    frames of before a flush; NVENC accepts `-g 1`. None has a CVE id.
+  - **FFmpeg 9.1: thirteen fixes that FFmpeg 9.0.3 has and 9.1 does not.**
+    9.0.3 (2026-11-28) took them from master after 9.1 was branched, and
+    they are not on `release/9.1` either. Found by comparing the 1004
+    commits of 9.0.3 with the 9.1 branch; these are the ones in code this
+    build compiles. One is a memory fault: **the v210 decoder could write
+    past the row it decodes** on a CPU with AVX-512 (Ice Lake and newer),
+    into the next row, the next plane or past the end of the frame's
+    buffer (`5d04db5`; no CVE id). The others: a 32-bit shift by 32 in the
+    native Opus encoder, two CAVS decoder fixes (coefficients of a failed
+    block were reused; a picture that failed to decode was reported as
+    decoded), chained Ogg Vorbis streams with a header over 64 KiB, 12-bit
+    HEVC at QP 74 and 75 decoded with the wrong scale, DXVA2 / D3D11VA
+    decoding with a pool of more than 127 surfaces (an assert, and wrong
+    AV1 pictures on an AMD RX 9070 XT), three fixes of the Vulkan AV1
+    encoder (key frames that did not decode on NVIDIA, a drifting picture
+    with two references, a constant quantizer passed with rate control on)
+    and three of the DASH demuxer on live streams. All 22 are applied
+    unchanged by `scripts/69-ffmpeg-security-backports.sh`; each was
+    applied in the build's order to the 9.1 source, and the files they
+    change were compiled, except the DXVA2 one (Windows only) and the DASH
+    demuxer (it needs libxml2), which this release's CI run compiles first.
   - **openjpeg 2.5.4: CVE-2026-6192** and **leptonica 1.87.0:
     CVE-2026-137063** are fixed with the commit of each project's master
     (`839936aa`, `c493a776`); neither project has a release with the fix.
+    openjpeg also gets `91d08b11` of its master: an out-of-bounds write in
+    the decoder when the TLM and SOT markers of a file disagree (no CVE
+    id; FFmpeg uses openjpeg for encoding only).
     The build stops when a patch does not apply or the fix is not in the
     tree afterwards.
   - **whisper.cpp 1.9.1 -> 1.9.6** (see below) carries every memory-safety
@@ -110,23 +159,31 @@
     record was in NVD and OSV on 2026-12-04 but not yet in GitHub's advisory
     database, so `npm audit` and Dependabot did not report it; OSV reports
     nothing for any package in the new lock file.
+  - The same lock file, 2026-12-07: postcss-selector-parser 7.1.7 -> 7.2.1
+    for CVE-2026-144684 (parsing time that grows with the square of the
+    input; it comes in through eslint-plugin-vue). Again a record that
+    `npm audit`, Dependabot and a version query at OSV do not report. The
+    same update brings eslint 10.16.0, vitest 5.1.2 and @types/node
+    26.6.11. One record has nothing to update to: CVE-2026-138148 in
+    picomatch 4.0.7, the newest release (a `**` pattern does not match a
+    name with a line break in it).
   - Every library that moved to a newer version in this release (the list
     below) was checked again at its new version on 2026-11-28, and the days
-    since on 2026-12-02: NVD, the
+    since on 2026-12-02 and 2026-12-07: NVD, the
     Debian tracker, and the Rust lock files of librsvg 2.63.4 and rav1e
-    0.8.1 against OSV. No new record reaches the binaries.
+    0.8.1 against OSV. No new record reaches the binaries. On 2026-12-07
+    every pinned version (about 130) was also compared with its project's
+    newest release; what was behind is in this list.
   - New in `docs/security/known-unfixed.md`, with no fix anywhere: eight
     libxml2 records and two libvorbis records of 2026-11-25 (none in code
-    FFmpeg calls), two expat records of 2026-12-02 (CVE-2026-141595,
-    -141596), CVE-2026-137076 in FFmpeg, four older records of expat and
+    FFmpeg calls), CVE-2026-137076 in FFmpeg, four older records of expat and
     openjpeg that were missing from the list, and two whisper.cpp records
     (CVE-2026-17513, CVE-2026-10298: the program stops on a crafted model
     file; upstream closed both as not planned). Of the 51 FFmpeg records
     published from 2026-11-24 to 2026-11-27, 49 are fixed in 9.1 and one is
     in filters this build does not have; none of the 72 FFmpeg records
-    published or changed since has 9.1 in its range. The libbluray, glib
-    and cairo rows stay: the newest releases (1.5.2, 2.90.2, 1.18.6) do not
-    fix them.
+    published or changed since has 9.1 in its range. The libbluray and
+    cairo rows stay: the newest releases (1.5.2, 1.18.6) do not fix them.
 - **whisper.cpp 1.9.1 -> 1.9.6** (ggml 0.15.1 -> 1.0.0), for `whisper`,
   `stemsplit` and `lyricsalign`.
   - **One visible change in the `whisper` filter:** a segment that ends at
@@ -163,8 +220,10 @@
   oldest supported systems allow (the exceptions are listed after this).
   - Video and image: dav1d 1.5.3 -> 1.5.5, SVT-AV1 4.1.0 -> 4.3.0, x265 4.1
     -> 4.2, libvmaf 3.1.0 -> 3.2.1, libjpeg-turbo 3.1.0 -> 3.2.1, libplacebo
-    7.360.1 -> 7.387.0, shaderc 2026.2 -> 2026.4, SPIRV-Cross to `f11ba9f`,
-    Vulkan headers 1.4.353 -> 1.4.369, libvpl 2.16.0 -> 2.17.0,
+    7.360.1 -> 7.387.0, shaderc 2026.2 -> 2026.5, SPIRV-Cross to `f11ba9f`,
+    Vulkan headers 1.4.353 -> 1.4.370 (1.4.370 no longer names the
+    `VK_KHR_portability_subset` extension, which FFmpeg 9.1 does; the build
+    applies FFmpeg's own fix for that, `8538c65`), libvpl 2.16.0 -> 2.17.0,
     nv-codec-headers 13.0.19.0 -> 13.0.19.1, AviSynth+ headers 3.7.5 ->
     3.7.6, frei0r header 3.2.1 -> 3.7.1, tesseract 5.5.4 -> 5.5.5.
   - Audio: LAME 3.100 -> 4.0, fdk-aac 2.0.3 -> 3.0.0, Chromaprint 1.6.0 ->
@@ -179,8 +238,8 @@
     1.12.2 -> 1.12.4, libgpg-error 1.61 -> 1.62.
   - Text and SVG: fribidi 1.0.16 -> 1.0.18, fontconfig 2.18.1 -> 2.18.4,
     HarfBuzz 15.1.0 -> 15.2.0, glib 2.88.4 -> 2.90.2, cairo 1.18.4 ->
-    1.18.6 (from 1.18.2 on macOS), pango 1.57.0 -> 1.58.2 (from 1.54.0 on
-    macOS), librsvg 2.61.5 -> 2.63.4, libffi 3.8.2 (from 3.4.6 on macOS and
+    1.18.6 (from 1.18.2 on macOS), pango 1.57.0 -> 1.58.3 (from 1.54.0 on
+    macOS), librsvg 2.61.5 -> 2.63.4, libffi 3.8.3 (from 3.4.6 on macOS and
     from the 3.5.2 that glib's build fetched on the other platforms; now a
     pinned tarball everywhere), pixman 0.44.2 -> 0.46.4 (macOS), gettext 0.26 -> 1.0,
     libiconv 1.19 -> 1.19.1.
@@ -190,7 +249,7 @@
   - Rust: crossbeam-epoch 0.9.21 and anyhow 1.0.105 in rav1e.
   - Build images and toolchains: CUDA image 12.9.1 -> 12.9.2, the Ubuntu
     22.04 image the Linux glibc 2.35 sysroot comes from (new digest),
-    llvm-mingw 20260728 -> 20261117 (Windows ARM64).
+    llvm-mingw 20260728 -> 20261202 (Windows ARM64; LLVM 23.1.7).
   - Build scripts that changed with their library:
     - fribidi and libcdio build only the library; their programs and
       manuals need tools the build image does not have.
@@ -233,6 +292,18 @@
     nothing they add.
   - libaacs 0.12.0: the key handling this build replaces changed upstream
     and has to be redone for it first; 0.11.1 has the one known fix applied.
+- **Not updated, for another reason:**
+  - osxcross (the macOS cross toolchain, pinned at `ce3a5af9` of
+    2026-12-03): its master gained 23 commits on 2026-12-04 and -05 that
+    rewrite the compiler wrapper every macOS compile and link goes through.
+    It has no releases; the pin moves once that rewrite has settled.
+  - The Trivy scanner program inside the pinned `trivy-action` (0.70.0;
+    0.77.0 exists): it runs on the runner next to the Docker Hub push
+    login, and the vulnerability data it uses is fetched fresh at every
+    run either way.
+  - The Python packages of the developer tools under `tools/` (model
+    converters, the GPU container): none has an advisory at its pinned
+    version, and each converter is pinned to reproduce a model file.
 - lyricsalign 1.3.0, silence (#142): a phone cannot stand where nobody sings.
   A forced alignment has to put every phone somewhere, and nothing told it
   that a frame in which the vocal stem is digital silence cannot hold one. On
@@ -294,13 +365,18 @@
   itself, walked back 0.02 s, is written the same with either setting). The
   benchmark numbers are for the lyrics-creator project to measure on the
   release.
-- beatdetect 1.5.0. The build takes the newest release of the filter, so
-  there is no change in this repository for it; what changed in the filter is
-  in its own changelog. All seven platforms were built with it: on Linux
-  x86_64 and Windows x86_64 the filter reports `lavfi.beatdetect.version=1.5.0`
-  and this repository's beatdetect test passes; in the other five binaries
-  the version literal went from 1.4.1 to 1.5.0. keydetect (1.6.0) is
-  unchanged.
+- beatdetect 1.6.0 (v1.0.50 had 1.4.1). The build takes the newest release
+  of the filter, so there is no change in this repository for it; what
+  changed in the filter is in its own changelog. 1.6.0 (2026-12-07) takes
+  the vote on which beat is beat one along the beat list where the list
+  leaves the grid's count, which is what a track with a moving tempo does;
+  with `beats=1` the filter writes two new metadata keys,
+  `lavfi.beatdetect.bars<N>` (the times of the beats that are beat one) and
+  `lavfi.beatdetect.bars_confidence`. Read from its source: the options, the
+  other metadata keys and the FFmpeg functions it calls are those of 1.5.0.
+  1.5.0 was built on all seven platforms on 2026-11-27 and passed this
+  repository's beatdetect test on Linux x86_64 and Windows x86_64; 1.6.0 is
+  first built by this release's CI run. keydetect (1.6.0) is unchanged.
 - stemsplit 2.0.2 (it was 2.0.1): on a Mac, Spleeter with `use_gpu=1` runs
   on the CPU and says so in one warning (`GPU device 0 is '<device>', a Metal
   device, where Spleeter's network runs slower than on the CPU; running on
@@ -318,6 +394,9 @@
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover
   what is published.
+- CI: the upload of the Trivy results uses `github/codeql-action` v4 (v3
+  stops working in December 2026) and the stemsplit checks use
+  `actions/setup-python` v7.
 - Build: the lyricsalign dependency check (`scripts/66-lyricsalign.sh`, step
   4) now runs on every platform. It is a scoped configure that fails the
   build when configure would leave `lyricsalign` out. It only reached that

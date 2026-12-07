@@ -1,0 +1,27 @@
+FFmpeg 9.1: the CAF demuxer lost its place in a file read from a pipe,
+from release/9.1 after the n9.1 tag.
+
+  d2bd70b avformat/cafdec: skip chunks before data on non-seekable input
+          On a pipe the rest of a free or partly read chunk was parsed as
+          the next chunk header.
+          The commit's test files are left out; the build does not
+          run FATE.
+          scripts/69-ffmpeg-security-backports.sh applies this file.
+
+Drop this file when FFmpeg is bumped to a release that has d2bd70b (9.1.1).
+
+diff --git a/libavformat/cafdec.c b/libavformat/cafdec.c
+index 8f9c14b194622d97cf446a695b3ee53f3808cf83..9bf98d0c8f857b3acfef982fbd38f5bb86e386f8 100644
+--- a/libavformat/cafdec.c
++++ b/libavformat/cafdec.c
+@@ -440,7 +440,9 @@ static int read_header(AVFormatContext *s)
+             break;
+         }
+ 
+-        if (size > 0 && (pb->seekable & AVIO_SEEKABLE_NORMAL)) {
++        /* skip the rest of the chunk, without skipping data on pipes */
++        if (size > 0 && (tag != MKBETAG('d','a','t','a') ||
++                         (pb->seekable & AVIO_SEEKABLE_NORMAL))) {
+             if (pos > INT64_MAX - size)
+                 return AVERROR_INVALIDDATA;
+             avio_seek(pb, pos + size, SEEK_SET);
