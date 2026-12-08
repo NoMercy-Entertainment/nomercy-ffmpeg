@@ -1,0 +1,30 @@
+libcdio 2.4.0: udf_readdir() handed back a directory entry whose name failed to
+decode, and its callers used the null name, from libcdio's main branch.
+
+  cfe0528 Guard against using a NULL udf_dirent psz_name (2026-11-24,
+          pull request 123)
+          CVE-2026-146825: a crash on a UDF image with a crafted file name.
+          No libcdio release has the fix: 2.4.0 is the newest. The code is
+          in libudf, which scripts/18-libcdio.sh builds with the rest of
+          lib/ but which no part of this build links (FFmpeg uses
+          libcdio, libcdio_cdda and libcdio_paranoia); the fix is taken
+          because it exists. scripts/18-libcdio.sh applies this file and
+          checks that the fix is in the tree afterwards.
+
+Drop this file when libcdio is bumped to a release that has cfe0528.
+
+diff --git a/lib/udf/udf_fs.c b/lib/udf/udf_fs.c
+index 514ff27a..1b653c8b 100644
+--- a/lib/udf/udf_fs.c
++++ b/lib/udf/udf_fs.c
+@@ -924,6 +924,10 @@ udf_readdir(udf_dirent_t *p_udf_dirent)
+        p = (uint8_t*)p_udf_dirent->fid->u.imp_use.data
+          + uint16_from_le(p_udf_dirent->fid->u.i_imp_use);
+        p_udf_dirent->psz_name = unicode16_decode(p, u_len);
++       if (p_udf_dirent->psz_name == NULL) {
++         udf_dirent_free(p_udf_dirent);
++         return NULL;
++       }
+       }
+       return p_udf_dirent;
+     }

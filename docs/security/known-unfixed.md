@@ -4,7 +4,7 @@ The CVEs below cover a version this repository builds, and no release of
 the project that owns the code fixes them yet. Everything that has a fixed
 release is on it (see UPDATE.md), and where the fix exists only in the
 project's source and applies to the version built here, the build applies
-it: FFmpeg, OpenSSL, openjpeg, leptonica, expat, glib and libaacs. Checked on
+it: FFmpeg, OpenSSL, openjpeg, leptonica, expat, glib, libcdio and libaacs. Checked on
 2026-11-12 against the CVE records (cve.org), OSV, the Debian security
 tracker and NVD; rechecked before every release, last on 2026-11-28 (NVD
 records published or modified since 2026-11-21, every bundled version
@@ -13,7 +13,8 @@ OSV), on 2026-12-02 for the days since, on 2026-12-04 (NVD records
 published or modified since 2026-12-01, and the npm lock file against OSV)
 and on 2026-12-07 (NVD records published or modified since 2026-12-03, the
 Debian tracker, the Rust and npm lock files against OSV, and every pinned
-version against its project's newest release). The FFmpeg section was redone on
+version against its project's newest release), and on 2026-12-08 for the
+hours since (NVD, OSV, new upstream releases). The FFmpeg section was redone on
 2026-11-21 for FFmpeg 9.1 and extended on 2026-11-28. On 2026-11-28 about
 fifty bundled libraries moved to a newer version; every row below was
 checked again against the version it names now, in the project's source
@@ -98,8 +99,8 @@ on every interface), which is not in this build: no platform enables libzmq.
   break in it) and no newer release; the fix is on its master. Everything
   else in the lock file is past every record found on 2026-12-07.
 - Rust crates in the librsvg 2.63.4 and rav1e 0.8.1 lock files, checked
-  against OSV on 2026-11-28 and 2026-12-07: one advisory is newer than
-  2026-11-20, RUSTSEC-2026-0649 in serde_json (2026-12-06), which both lock
+  against OSV on 2026-11-28 and 2026-12-07: two advisories are newer than
+  2026-11-20, RUSTSEC-2026-0649 and RUSTSEC-2026-0650 in serde_json (2026-12-06), which both lock
   files have only for tests and benchmarks (and rav1e's optional `tracing`
   feature, which is off). The three
   with a fixed release that reach a static library are moved to it:

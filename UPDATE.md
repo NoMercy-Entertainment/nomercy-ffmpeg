@@ -129,6 +129,11 @@
     openjpeg also gets `91d08b11` of its master: an out-of-bounds write in
     the decoder when the TLM and SOT markers of a file disagree (no CVE
     id; FFmpeg uses openjpeg for encoding only).
+  - **libcdio 2.4.0: CVE-2026-146825** (published 2026-12-07, a crash on a
+    UDF image with a crafted file name) is fixed with the commit of
+    libcdio's main branch (`cfe0528`), which is in no release. The code is
+    in libudf, which the build compiles with the rest of libcdio but which
+    nothing here links; the fix is taken because it exists.
     The build stops when a patch does not apply or the fix is not in the
     tree afterwards.
   - **whisper.cpp 1.9.1 -> 1.9.6** (see below) carries every memory-safety
@@ -169,7 +174,7 @@
     name with a line break in it).
   - Every library that moved to a newer version in this release (the list
     below) was checked again at its new version on 2026-11-28, and the days
-    since on 2026-12-02 and 2026-12-07: NVD, the
+    since on 2026-12-02, 2026-12-07 and 2026-12-08: NVD, the
     Debian tracker, and the Rust lock files of librsvg 2.63.4 and rav1e
     0.8.1 against OSV. No new record reaches the binaries. On 2026-12-07
     every pinned version (about 130) was also compared with its project's

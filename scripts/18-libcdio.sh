@@ -26,6 +26,15 @@ fi
 # (what autogen.sh configures with) needs help2man, which the build image does
 # not have. The programs in src/ and the tests are not shipped.
 cd /build/libcdio
+# CVE-2026-146825 (a null file name in libudf's udf_readdir): the fix is on
+# libcdio's main branch and in no release (2.4.0 is the newest). The patch
+# must apply, and the fix must be in the tree afterwards.
+git apply /scripts/includes/libcdio-udf-null-name.patch \
+    || { log "Error: libcdio-udf-null-name.patch does not apply to libcdio"; exit 1; }
+if [[ $(grep -c 'if (p_udf_dirent->psz_name == NULL) {' lib/udf/udf_fs.c) -ne 1 ]]; then
+    log "Error: the null-name check (CVE-2026-146825) is not in libcdio lib/udf/udf_fs.c after applying the patch"
+    exit 1
+fi
 autoreconf -fi 2>&1 | log
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
     exit 1
