@@ -25,6 +25,8 @@ source "${HERE}/lib/whisper.sh"
 source "${HERE}/lib/stemsplit.sh"
 # shellcheck source=lib/lyricsalign.sh
 source "${HERE}/lib/lyricsalign.sh"
+# shellcheck source=lib/upscale.sh
+source "${HERE}/lib/upscale.sh"
 # shellcheck source=lib/jpegxl.sh
 source "${HERE}/lib/jpegxl.sh"
 # shellcheck source=lib/alpha-codecs.sh
@@ -504,5 +506,25 @@ run_lyricsalign_check "lyricsalign non-ASCII paths" test_lyricsalign_unicode_pat
 run_lyricsalign_check "lyricsalign output format unchanged" test_lyricsalign_output_format
 run_lyricsalign_check "lyricsalign frame metadata" test_lyricsalign_metadata
 run_lyricsalign_check "lyricsalign use_gpu=1 within 40 ms of the CPU (GPU runners)" test_lyricsalign_gpu
+
+# upscale (#107): the released filter's own tests against this binary, on the
+# CPU (tests/lib/upscale.sh). The same shape as the stemsplit checks: it needs
+# the assets tests/lib/upscale-assets.sh fetches, which the workflow provides
+# on every platform whose binary this runner can execute, and
+# UPSCALE_TEST_REQUIRED=1 there turns a skip into a failure for the same
+# reason.
+upscale_name="upscale: the released filter's own tests, every model against PyTorch's pictures"
+upscale_out="$(FFMPEG="${ffmpeg_bin}" Platform="${PLATFORM}" test_upscale_suite 2>&1)"; upscale_rc=$?
+case ${upscale_rc} in
+0) echo "${upscale_out}" | sed 's/^/   /'
+   ok "${upscale_name}" ;;
+2) if [[ "${UPSCALE_TEST_REQUIRED:-0}" == "1" ]]; then
+     echo "${upscale_out}"
+     fail "${upscale_name}: skipped, but UPSCALE_TEST_REQUIRED=1"
+   fi
+   note "${upscale_name}: $(echo "${upscale_out}" | sed -n 's/^SKIP: //p' | head -1)" ;;
+*) echo "${upscale_out}"
+   fail "${upscale_name} (exit ${upscale_rc})" ;;
+esac
 
 ok "Smoke test passed."

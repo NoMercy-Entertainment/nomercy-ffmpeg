@@ -25,6 +25,7 @@ $HERE = Split-Path -Parent $PSCommandPath
 . "$HERE/lib/cpu-variant.ps1"
 . "$HERE/lib/stemsplit.ps1"
 . "$HERE/lib/lyricsalign.ps1"
+. "$HERE/lib/upscale.ps1"
 . "$HERE/lib/jpegxl.ps1"
 . "$HERE/lib/alpha-codecs.ps1"
 . "$HERE/lib/autodir.ps1"
@@ -423,6 +424,28 @@ function Invoke-LyricsalignCheck($name, $fn) {
     }
 }
 foreach ($fn in (Get-LyricsalignFunctions)) { Invoke-LyricsalignCheck "lyricsalign $($fn -replace '^test_lyricsalign_', '' -replace '_', ' ')" $fn }
+
+# upscale (#107): the released filter's own tests against this binary, on the
+# CPU, through lib/upscale.ps1. The same shape as the stemsplit checks: the
+# workflow fetches the assets (tests/lib/upscale-assets.sh) where this runner
+# can execute the binary, and UPSCALE_TEST_REQUIRED=1 there turns a skip into
+# a failure.
+$r = Test-UpscaleSuite -FFmpegExe $ffmpeg -Platform $Platform
+$name = 'upscale: the released filter''s own tests, every model against PyTorch''s pictures'
+switch ($r.Status) {
+    'Pass' {
+        ($r.Output -split "`r?`n" | Where-Object { $_ }) | ForEach-Object { Write-Host "   $_" }
+        Write-Host "✅ $name"
+    }
+    'Skip' {
+        if ($env:UPSCALE_TEST_REQUIRED -eq '1') { Write-Host $r.Output; Fail "${name}: skipped, but UPSCALE_TEST_REQUIRED=1" }
+        Note "${name}: $($r.Reason)"
+    }
+    default {
+        Write-Host $r.Output
+        Fail "${name}: $($r.Reason)"
+    }
+}
 
 Write-Host '✅ Smoke test passed.'
 exit 0

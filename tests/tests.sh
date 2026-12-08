@@ -20,6 +20,8 @@ source "${HERE}/lib/whisper.sh"
 source "${HERE}/lib/stemsplit.sh"
 # shellcheck source=lib/lyricsalign.sh
 source "${HERE}/lib/lyricsalign.sh"
+# shellcheck source=lib/upscale.sh
+source "${HERE}/lib/upscale.sh"
 # shellcheck source=lib/jpegxl.sh
 source "${HERE}/lib/jpegxl.sh"
 # shellcheck source=lib/alpha-codecs.sh
@@ -506,6 +508,14 @@ run_custom_test "lyricsalign_unicode_paths" "test_lyricsalign_unicode_paths"
 run_custom_test "lyricsalign_output_format" "test_lyricsalign_output_format"
 run_custom_test "lyricsalign_metadata" "test_lyricsalign_metadata"
 run_custom_test "lyricsalign_gpu" "test_lyricsalign_gpu"
+
+# upscale (#107): the filter is present, and with the assets
+# tests/lib/upscale-assets.sh fetches (UPSCALE_ASSETS_DIR, or an
+# upscale-assets/ directory next to the binary) the released filter's own
+# tests run against this binary, on the CPU (lib/upscale.sh). Without the
+# assets the suite SKIPs with a reason.
+run_test "upscale" "-hide_banner -filters | grep upscale" "upscale"
+run_custom_test "upscale_suite" "test_upscale_suite"
 
 # Beat detection: a 174 BPM click track must come back as 174, not as the
 # 116 the old tempo prior turned it into (nomercy-ffmpeg issue #57).

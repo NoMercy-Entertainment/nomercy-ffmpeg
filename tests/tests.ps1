@@ -16,6 +16,7 @@ $HERE = Split-Path -Parent $PSCommandPath
 . "$HERE/lib/whisper.ps1"
 . "$HERE/lib/stemsplit.ps1"
 . "$HERE/lib/lyricsalign.ps1"
+. "$HERE/lib/upscale.ps1"
 . "$HERE/lib/jpegxl.ps1"
 . "$HERE/lib/alpha-codecs.ps1"
 . "$HERE/lib/autodir.ps1"
@@ -423,6 +424,14 @@ foreach ($fn in (Get-LyricsalignFunctions)) {
     $label = $fn -replace '^test_', ''
     run_custom_test $label { Test-Lyricsalign -Function $fn -FFmpegExe "$Workspace\ffmpeg.exe" -Platform $Platform }
 }
+
+# upscale (#107, lib/upscale.ps1, through Git Bash): the filter is present,
+# and with the assets tests/lib/upscale-assets.sh fetches (UPSCALE_ASSETS_DIR,
+# or an upscale-assets\ directory next to the binary) the released filter's
+# own tests run against this binary, on the CPU. Without the assets, or
+# without Git Bash, the suite skips with a reason.
+run_test "upscale" "-hide_banner -filters | findstr upscale" "upscale"
+run_custom_test "upscale_suite" { Test-UpscaleSuite -FFmpegExe "$Workspace\ffmpeg.exe" -Platform $Platform }
 
 # Beat detection: a 174 BPM click track must come back as 174, not as the
 # 116 the old tempo prior turned it into (nomercy-ffmpeg issue #57).

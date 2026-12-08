@@ -312,6 +312,23 @@ jobs:
           tests/lib/lyricsalign-assets.sh "${RUNNER_TEMP}/lyricsalign-assets" >> "$GITHUB_ENV"
           echo "LYRICSALIGN_TEST_REQUIRED=1" >> "$GITHUB_ENV"
 
+      # The upscale check (#107) runs the released filter's own tests against
+      # the archive's binary: every model against PyTorch's pictures of the
+      # same frames, on the CPU. tests/lib/upscale-assets.sh fetches the
+      # tag's suite, the package of its files and the two RRDBNet models,
+      # every one pinned by digest. On the platforms whose binary this runner
+      # can execute, like the stemsplit gates; the numpy that step installed
+      # serves the suite's checker. UPSCALE_TEST_REQUIRED makes the smoke
+      # test fail rather than skip.
+      - name: Fetch upscale test assets
+        if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64' || startsWith(matrix.platform, 'darwin-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x tests/lib/upscale-assets.sh
+          tests/lib/upscale-assets.sh "${RUNNER_TEMP}/upscale-assets" >> "$GITHUB_ENV"
+          echo "UPSCALE_TEST_REQUIRED=1" >> "$GITHUB_ENV"
+
       - name: Smoke test (unix)
         if: matrix.kind == 'unix'
         shell: bash
