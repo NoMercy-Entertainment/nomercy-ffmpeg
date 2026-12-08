@@ -742,6 +742,37 @@
   executable CI smoke jobs verify lossless RGBA round-trips and default encoder
   settings. Ships with the next content release; no standalone release or version
   bump (#109).
+- upscale (#107): new video filter that enlarges a picture with a
+  super-resolution network, on the ggml the build already carries. Three
+  kinds of model: Real-ESRGAN Compact (`realesr-animevideov3`,
+  `realesr-general-x4v3` with a denoise blend), RRDBNet (`RealESRGAN_x4plus`,
+  `RealESRGAN_x2plus`) and AnimeSR v2, a video model that looks at the frames
+  before and after and starts anew at a change of scene. The models are GGUF
+  files from
+  [nomercy-upscale-models](https://github.com/NoMercy-Entertainment/nomercy-upscale-models).
+  - It is for converting ahead of time, not for playing live: about 0.14 s
+    for a 720x576 frame on a desktop GPU with 8 GB, seconds a frame on a CPU.
+  - On a Vulkan GPU the picture is the CPU's to rounding by default
+    (`gpu_exact=1`); `gpu_exact=0` is ggml's faster matrix path. The switch
+    is ggml's and holds for the whole ffmpeg process, so `whisper` and
+    `stemsplit` in the same command take the exact path too.
+  - A frame too large for the GPU is cut into smaller tiles by the filter
+    itself; with the compact models and the video model that does not change
+    the picture.
+  - How it is built: `scripts/70-upscale.sh` takes the filter at its newest
+    release from its own repository (ffmpeg-upscale, v0.1.0 at the time of
+    writing), as the build takes stemsplit, and puts it into the FFmpeg
+    source with the filter's own `install.sh`. From Forgejo's API only: this
+    filter has no file in the sources mirror. CI resolves the tag once per
+    run (`UPSCALE_TAG`).
+  - What CI shows: on the platforms whose binary the runner can execute, the
+    smoke test runs the released filter's own tests against the archive's
+    binary, on the CPU: every model against PyTorch's pictures of the same
+    frames (`tests/lib/upscale.sh`, assets pinned by digest in
+    `tests/lib/upscale-assets.sh`).
+  - Not shown before this build: the filter on ARM, on macOS and Metal, and
+    on a GPU other than one desktop card. It was developed on x86-64 Linux
+    and Windows.
 
 ### v1.0.35 - May 22, 2026
 

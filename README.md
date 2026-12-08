@@ -39,6 +39,7 @@ Every NoMercy-only component has its own Wiki page.
 
 - **stemsplit** — splits a music track into vocals and accompaniment, with Spleeter or RoFormer engines. [Filter-stemsplit](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-stemsplit) ([Spleeter](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-stemsplit-Spleeter), [RoFormer](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-stemsplit-RoFormer))
 - **lyricsalign** — places known lyric text on a vocal stem by forced alignment. [Filter-lyricsalign](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-lyricsalign)
+- **upscale** — enlarges video with a super-resolution network (Real-ESRGAN, AnimeSR), for converting ahead of time. Models: [nomercy-upscale-models](https://github.com/NoMercy-Entertainment/nomercy-upscale-models); the plan and the measurements: [#107](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/issues/107)
 - **trailingsilence** — reports where the audible content of a stream ends. [Filter-trailingsilence](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-trailingsilence)
 - **keydetect** — detects the musical key and chord progression of a track. [Filter-keydetect](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-keydetect)
 - **beatdetect** — reports tempo in BPM, beat positions and a confidence value. [Filter-beatdetect](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-beatdetect)
@@ -66,7 +67,7 @@ Every NoMercy-only component has its own Wiki page.
 
 ### Acceleration
 
-- **GPU acceleration** — `whisper`, `stemsplit` and `lyricsalign` can run on a GPU through Vulkan: `whisper` by default, `stemsplit` RoFormer when the GPU computes like the CPU, `lyricsalign` only with `use_gpu=1`. macOS uses Metal. [GPU-Acceleration](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/GPU-Acceleration)
+- **GPU acceleration** — `whisper`, `stemsplit`, `lyricsalign` and `upscale` can run on a GPU through Vulkan: `whisper` by default, `stemsplit` RoFormer when the GPU computes like the CPU, `lyricsalign` only with `use_gpu=1`, `upscale` by default and with the CPU's picture. macOS uses Metal. [GPU-Acceleration](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/GPU-Acceleration)
 - **Metal** — the GPU path on Apple Silicon, and on Intel Macs whose default GPU is a discrete one that reports Metal 3. [Metal](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Metal)
 - **CPU instruction sets** — ggml is built per instruction-set level and on most platforms picks one at run time. [CPU-Instruction-Sets](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/CPU-Instruction-Sets)
 

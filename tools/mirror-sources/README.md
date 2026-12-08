@@ -68,6 +68,10 @@ Not Forgejo's web route (`/FiLL/<repo>/raw/tag/...`): on 2026-12-05 it began
 to answer with a "Making sure you're not a bot!" page and HTTP 200, and a
 build stopped on it after two and a half hours.
 
+The upscale filter (`scripts/70-upscale.sh`) is a fifth source of this kind
+and the exception to the mirror: it comes from Forgejo's API only, by the
+owner's decision of 2026-12-08, and has no file here.
+
 **A release of one of the four is not finished until its file is in the
 mirror.** For a filter:
 
