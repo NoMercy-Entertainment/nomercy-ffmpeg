@@ -365,18 +365,25 @@
   itself, walked back 0.02 s, is written the same with either setting). The
   benchmark numbers are for the lyrics-creator project to measure on the
   release.
-- beatdetect 1.6.0 (v1.0.50 had 1.4.1). The build takes the newest release
+- beatdetect 1.7.0 (v1.0.50 had 1.4.1). The build takes the newest release
   of the filter, so there is no change in this repository for it; what
-  changed in the filter is in its own changelog. 1.6.0 (2026-12-07) takes
-  the vote on which beat is beat one along the beat list where the list
-  leaves the grid's count, which is what a track with a moving tempo does;
-  with `beats=1` the filter writes two new metadata keys,
-  `lavfi.beatdetect.bars<N>` (the times of the beats that are beat one) and
-  `lavfi.beatdetect.bars_confidence`. Read from its source: the options, the
-  other metadata keys and the FFmpeg functions it calls are those of 1.5.0.
-  1.5.0 was built on all seven platforms on 2026-11-27 and passed this
-  repository's beatdetect test on Linux x86_64 and Windows x86_64; 1.6.0 is
-  first built by this release's CI run. keydetect (1.6.0) is unchanged.
+  changed in the filter is in its own changelog. In short, read from its
+  source:
+  - 1.6.0 (2026-12-07) takes the vote on which beat is beat one along the
+    beat list where the list leaves the grid's count, which is what a track
+    with a moving tempo does; with `beats=1` the filter writes two new
+    metadata keys, `lavfi.beatdetect.bars<N>` (the times of the beats that
+    are beat one) and `lavfi.beatdetect.bars_confidence`.
+  - 1.7.0 (2026-12-08) checks the whole-track tempo against the tempo each
+    30 s window reads: where the windows agree on one and the whole-track
+    tempo is not it, the tempo is chosen again among the octaves of theirs.
+    And a grid that stands half a beat off the beat (on a syncopated bass)
+    is found by the band above the bass and moved onto the beat.
+  - The options, the metadata keys and the FFmpeg functions it calls are
+    those of 1.6.0; 1.6.0's were those of 1.5.0 plus the two new keys.
+  - 1.6.0 was built on all seven platforms by a CI test build on 2026-12-07
+    (run 47873557515, every smoke test passed); 1.7.0 is first built by this
+    release's CI run. keydetect (1.6.0) is unchanged.
 - stemsplit 2.0.2 (it was 2.0.1): on a Mac, Spleeter with `use_gpu=1` runs
   on the CPU and says so in one warning (`GPU device 0 is '<device>', a Metal
   device, where Spleeter's network runs slower than on the CPU; running on
