@@ -166,6 +166,7 @@ RUN find /scripts -type f -name "*.sh" -exec sed -i 's/\r$//' {} +
 ARG BEATDETECT_TAG=
 ARG KEYDETECT_TAG=
 ARG STEMSPLIT_TAG=
+ARG UPSCALE_TAG=
 ARG OMNIDRIVE_REF=
 
 # Initialize the build

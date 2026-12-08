@@ -301,10 +301,10 @@ jobs:
           # build itself supplies nothing — its Dockerfile has no BASE_TAG arg.
           # Our own filters and omnidrive, as detect-changes resolved them. Read
           # from the environment, never pasted into the script, and each pair is
-          # checked against the four names it may carry.
+          # checked against the five names it may carry.
           SOURCE_REF_FLAGS=""
           for kv in ${SOURCE_REFS}; do
-            if ! [[ $kv =~ ^(BEATDETECT_TAG|KEYDETECT_TAG|STEMSPLIT_TAG|OMNIDRIVE_REF)=[A-Za-z0-9._-]+$ ]]; then
+            if ! [[ $kv =~ ^(BEATDETECT_TAG|KEYDETECT_TAG|STEMSPLIT_TAG|UPSCALE_TAG|OMNIDRIVE_REF)=[A-Za-z0-9._-]+$ ]]; then
               echo "::error::refusing source ref '${kv}'"
               exit 1
             fi

@@ -28,7 +28,7 @@ on:
         description: 'Every supported platform, space-separated -- what a complete release must carry'
         value: ${{ jobs.detect-changes.outputs.all-platforms }}
       source-refs:
-        description: 'BEATDETECT_TAG=.. KEYDETECT_TAG=.. STEMSPLIT_TAG=.. OMNIDRIVE_REF=.. -- resolved once, passed to every platform build'
+        description: 'BEATDETECT_TAG=.. KEYDETECT_TAG=.. STEMSPLIT_TAG=.. UPSCALE_TAG=.. OMNIDRIVE_REF=.. -- resolved once, passed to every platform build'
         value: ${{ jobs.detect-changes.outputs.source-refs }}
 
 # Single source of truth for the platform list. Anything that needs to know
@@ -85,7 +85,7 @@ jobs:
           # OMNIDRIVE_REF keeps its name (the Dockerfile ARG), but like the
           # filters it is always a release tag: omnidrive has releases since
           # v0.1.0, and no longer falls back to its default branch.
-          for pair in BEATDETECT_TAG:ffmpeg-beatdetect KEYDETECT_TAG:ffmpeg-keydetect STEMSPLIT_TAG:ffmpeg-stemsplit OMNIDRIVE_REF:omnidrive; do
+          for pair in BEATDETECT_TAG:ffmpeg-beatdetect KEYDETECT_TAG:ffmpeg-keydetect STEMSPLIT_TAG:ffmpeg-stemsplit UPSCALE_TAG:ffmpeg-upscale OMNIDRIVE_REF:omnidrive; do
             var=${pair%%:*}; repo=${pair#*:}
             tag=$(curl -fsSL --retry 3 --max-time 60 "${api}/${repo}/releases/latest" \
               | sed -n 's/.*"tag_name" *: *"\([^"]*\)".*/\1/p')

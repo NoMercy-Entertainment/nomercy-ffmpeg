@@ -145,6 +145,7 @@ RUN chmod +x /scripts/includes/glibc235_sysroot_setup.sh \
 ARG BEATDETECT_TAG=
 ARG KEYDETECT_TAG=
 ARG STEMSPLIT_TAG=
+ARG UPSCALE_TAG=
 ARG OMNIDRIVE_REF=
 
 # Initialize the build
