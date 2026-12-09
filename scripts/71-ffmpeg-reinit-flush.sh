@@ -19,6 +19,13 @@
 # It changes fftools/ffmpeg_filter.c only, which no other script here touches.
 # tests/reinit-flush.test.sh tests the result.
 #
+# Two texts of the patch are read by a test outside this repository, the
+# upscale filter's own suite (its test of a video that changes size, with the
+# video model): the words "the previous filter graph was holding" in the
+# binary say that the patch is there, and at -v verbose the line "Sending 1
+# frame(s) the previous filter graph was holding" is asked for. Rewording
+# that log line leaves that test out or fails it.
+#
 # The patch has a marker line. An FFmpeg that already has the line is left
 # alone. A patch that no longer applies stops the build: building without it
 # in silence would bring the lost frames back unnoticed.
