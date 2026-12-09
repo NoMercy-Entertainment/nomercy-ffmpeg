@@ -119,7 +119,7 @@
 #define NM_W2V2_FREE(p)     av_free(p)
 #include "nm_lyricsalign_w2v2.h"
 
-#define LA_VERSION "1.3.0"
+#define LA_VERSION "1.3.1"
 
 typedef struct LaLine {
     char *text;                 /* the text line, without its line ending */
@@ -1132,8 +1132,19 @@ static int config_vocals(AVFilterLink *inlink)
     }
     if (s->gpu_active) {
         s->device = nm_ggml_backend_init(1, s->gpu_device);
-        if (!s->device)
+        /* A GPU that was listed and does not start now is not a NULL here:
+         * nm_ggml_backend_init() then hands back a CPU backend, and the
+         * backend itself is the only thing that says so (#151). Kept, it
+         * would be a second CPU backend, the one that computes, with ggml's
+         * own thread count, under a log line and metadata naming the GPU.
+         * s->cpu does the work instead, with the threads set below. */
+        if (!s->device || ggml_backend_is_cpu(s->device)) {
+            av_log(ctx, AV_LOG_WARNING, "lyricsalign: the GPU device did not start; running on the CPU.\n");
+            if (s->device)
+                ggml_backend_free(s->device);
+            s->device = NULL;
             s->gpu_active = 0;
+        }
     }
     s->threads_used = s->threads > 0 ? FFMAX(1, FFMIN(s->threads, av_cpu_count())) : nm_ggml_filter_threads(ctx);
     ggml_backend_cpu_set_n_threads(s->cpu, s->threads_used);
