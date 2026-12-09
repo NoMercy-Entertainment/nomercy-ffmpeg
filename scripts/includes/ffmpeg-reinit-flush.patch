@@ -1,0 +1,485 @@
+FFmpeg 9.1: the ffmpeg tool lost the frames a filter was still holding when
+the stream changed and the filtergraph was built anew (issue #150).
+
+  When the parameters of a stream change halfway (another picture size,
+  another audio layout or sample rate), the tool reads what the filtergraph
+  has ready and frees it. The graph was never told that its input had ended,
+  so a filter that is a frame behind (a deinterlacer that waits for the next
+  picture, the upscale filter with a video model, the last samples of a
+  resampler) lost what it held, at every change. With a constant frame rate
+  the hole was filled with a copy of the neighbouring frame.
+
+  This patch ends the old graph first: it closes the graph's inputs and reads
+  its outputs, as the end of the file does. What comes out is passed on only
+  when it is certain to be frames the graph was holding:
+
+    - the output ends by itself, within 16 video or 256 audio frames. A graph
+      with apad, tpad=stop=-1 or loop=-1 never ends once its input has;
+    - every frame has a timestamp, later than the frame before it and earlier
+      than the end of the data of every input it is made from, and earlier
+      than the frame that brings the change. Padding and echo tails start
+      where the input ends;
+    - the next frame the new graph gives on that output is later than all of
+      them. A filter that restarts or moves its timestamps, or one that gives
+      a summary picture at the end, does not pass this;
+    - software frames only.
+
+  In every other case the frames are dropped and the output is what it was
+  before the patch. NOMERCY_REINIT_FLUSH=0 in the environment switches the
+  whole thing off.
+
+  Not from upstream. FFmpeg master (664db42f0f11, 2026-12-06) frees the graph
+  the same way; the loss is known there as code.ffmpeg.org issues #20981,
+  #24690 and #25314, all open, and the manual says under -reinit_filter that
+  "any frames buffered at time of reinitialization are lost".
+
+  tests/reinit-flush.test.sh tests it.
+  scripts/71-ffmpeg-reinit-flush.sh applies this file.
+
+Drop this file when FFmpeg ends the old filtergraph itself before a reinit.
+After an FFmpeg bump, check that it still applies and run the test.
+
+diff --git a/fftools/ffmpeg_filter.c b/fftools/ffmpeg_filter.c
+--- a/fftools/ffmpeg_filter.c
++++ b/fftools/ffmpeg_filter.c
+@@ -132,6 +132,11 @@ typedef struct InputFilterPriv {
+ 
+     AVRational          time_base;
+ 
++    // Where the data sent into the graph on this input ends so far.
++    // Unknown (tb.num is 0) before the first frame, for a frame without
++    // a timestamp and for hardware frames.
++    Timestamp           fed_end;
++
+     AVFrameSideData   **side_data;
+     int                 nb_side_data;
+ 
+@@ -259,6 +264,14 @@ typedef struct OutputFilterPriv {
+     AVFifo                 *reinit_opts_fifo;
+     ReinitOpts              reinit_opts;
+ 
++    // Timestamp of the last frame this output gave out, as the filtergraph
++    // stamped it. Unknown (tb.num is 0) before the first frame.
++    Timestamp               last_out;
++    // Frames a filtergraph was still holding when it was replaced: it gave
++    // them out when its inputs were closed. They wait here for the next
++    // frame of this output, see flushed_release().
++    AVFifo                 *flushed;
++
+     unsigned                flags;
+ } OutputFilterPriv;
+ 
+@@ -267,6 +280,18 @@ static OutputFilterPriv *ofp_from_ofilte
+     return (OutputFilterPriv*)ofilter;
+ }
+ 
++static void flushed_free(OutputFilterPriv *ofp)
++{
++    AVFrame *frame;
++
++    if (!ofp->flushed)
++        return;
++
++    while (av_fifo_read(ofp->flushed, &frame, 1) >= 0)
++        av_frame_free(&frame);
++    av_fifo_freep2(&ofp->flushed);
++}
++
+ typedef struct FilterCommand {
+     char *target;
+     char *command;
+@@ -1180,6 +1205,7 @@ void fg_free(FilterGraph **pfg)
+                 av_dict_free(&ofp->reinit_opts.dict);
+             av_fifo_freep2(&ofp->reinit_opts_fifo);
+         }
++        flushed_free(ofp);
+         av_channel_layout_uninit(&ofp->ch_layout);
+         av_frame_side_data_free(&ofp->side_data, &ofp->nb_side_data);
+         av_freep(&fg->outputs[j]);
+@@ -2184,6 +2210,20 @@ static int graph_is_meta(AVFilterGraph *
+ 
+ static int sub2video_frame(InputFilter *ifilter, AVFrame *frame, int buffer);
+ 
++/* Remember where the data given to this input ends, for flush_old_graph(). */
++static void ifilter_note_fed(InputFilterPriv *ifp, const AVFrame *frame)
++{
++    int64_t dur = ifp->ifilter.type == AVMEDIA_TYPE_AUDIO ?
++                  frame->nb_samples : FFMAX(frame->duration, 1);
++
++    ifp->fed_end = (Timestamp){ 0 };
++    if (frame->pts == AV_NOPTS_VALUE || frame->hw_frames_ctx ||
++        dur < 0 || frame->pts > INT64_MAX - dur)
++        return;
++
++    ifp->fed_end = (Timestamp){ frame->pts + dur, ifp->time_base };
++}
++
+ static int configure_filtergraph(FilterGraph *fg, FilterGraphThread *fgt)
+ {
+     FilterGraphPriv *fgp = fgp_from_fg(fg);
+@@ -2326,6 +2366,7 @@ static int configure_filtergraph(FilterG
+                     if (ifp->displaymatrix_applied)
+                         av_frame_remove_side_data(tmp, AV_FRAME_DATA_DISPLAYMATRIX);
+                 }
++                ifilter_note_fed(ifp, tmp);
+                 ret = av_buffersrc_add_frame(ifilter->filter, tmp);
+             }
+             av_frame_free(&tmp);
+@@ -2837,6 +2878,11 @@ static int close_output(OutputFilterPriv
+     return (ret == AVERROR_EOF) ? 0 : ret;
+ }
+ 
++static int fg_output_filtered(OutputFilterPriv *ofp, FilterGraphThread *fgt,
++                              AVFrame *frame);
++static int flushed_release(OutputFilterPriv *ofp, FilterGraphThread *fgt,
++                           const AVFrame *next);
++
+ static int fg_output_frame(OutputFilterPriv *ofp, FilterGraphThread *fgt,
+                            AVFrame *frame)
+ {
+@@ -2846,6 +2892,15 @@ static int fg_output_frame(OutputFilterP
+ 
+     int64_t nb_frames = !!frame, nb_frames_prev = 0;
+ 
++    // the output ends: what a replaced graph left behind goes out first
++    if (!frame && ofp->flushed) {
++        int ret = flushed_release(ofp, fgt, NULL);
++        if (ret < 0)
++            return ret;
++        if (fgt->eof_out[ofp->ofilter.index])
++            return 0;
++    }
++
+     if (type == AVMEDIA_TYPE_VIDEO && (frame || fgt->got_frame))
+         video_sync_process(ofp, frame, &nb_frames, &nb_frames_prev);
+ 
+@@ -2923,10 +2978,7 @@ static int fg_output_frame(OutputFilterP
+ static int fg_output_step(OutputFilterPriv *ofp, FilterGraphThread *fgt,
+                           AVFrame *frame)
+ {
+-    FilterGraphPriv    *fgp = fgp_from_fg(ofp->ofilter.graph);
+-    FilterGraph         *fg = &fgp->fg;
+     AVFilterContext *filter = ofp->ofilter.filter;
+-    FrameData *fd;
+     int ret;
+ 
+     ret = av_buffersink_get_frame_flags(filter, frame,
+@@ -2950,6 +3002,29 @@ static int fg_output_step(OutputFilterPr
+ 
+     frame->time_base = av_buffersink_get_time_base(filter);
+ 
++    if (ofp->flushed) {
++        ret = flushed_release(ofp, fgt, frame);
++        if (ret < 0 || fgt->eof_out[ofp->ofilter.index]) {
++            av_frame_unref(frame);
++            return ret < 0 ? ret : 0;
++        }
++    }
++    ofp->last_out = (Timestamp){ frame->pts, frame->time_base };
++
++    return fg_output_filtered(ofp, fgt, frame);
++}
++
++/* Send a frame that came out of the filtergraph on to the consumers of this
++ * output. Its time base is set; the frame is unreferenced on return. */
++static int fg_output_filtered(OutputFilterPriv *ofp, FilterGraphThread *fgt,
++                              AVFrame *frame)
++{
++    FilterGraphPriv    *fgp = fgp_from_fg(ofp->ofilter.graph);
++    FilterGraph         *fg = &fgp->fg;
++    AVFilterContext *filter = ofp->ofilter.filter;
++    FrameData *fd;
++    int ret;
++
+     if (debug_ts)
+         av_log(ofp, AV_LOG_INFO, "filter_raw -> pts:%s pts_time:%s time_base:%d/%d\n",
+                av_ts2str(frame->pts), av_ts2timestr(frame->pts, &frame->time_base),
+@@ -3020,6 +3095,47 @@ static int fg_output_step(OutputFilterPr
+     return 0;
+ }
+ 
++/* Decide about the frames a replaced filtergraph left behind for this output
++ * (flush_old_graph() put them in ofp->flushed, in rising order of time).
++ *
++ * next is the frame that follows them, or NULL when the output ends. They are
++ * sent on, before next, only if all of them are earlier than next: then they
++ * are what the old graph had not given out yet. If they are not earlier, the
++ * new graph restarted its timestamps or the old graph made them up at its end
++ * (a summary picture, padding), and they are dropped. Dropping is what
++ * happened to every such frame before this code existed. */
++static int flushed_release(OutputFilterPriv *ofp, FilterGraphThread *fgt,
++                           const AVFrame *next)
++{
++    AVFifo *flushed = ofp->flushed;
++    size_t nb = av_fifo_can_read(flushed);
++    AVFrame *frame;
++    int send = 1, ret = 0;
++
++    // detached first: sending a frame comes back to the code that calls this
++    ofp->flushed = NULL;
++
++    if (next) {
++        av_fifo_peek(flushed, &frame, 1, nb - 1);
++        send = next->pts != AV_NOPTS_VALUE &&
++               av_compare_ts(frame->pts, frame->time_base,
++                             next->pts, next->time_base) < 0;
++    }
++    av_log(ofp, AV_LOG_VERBOSE, "%s %d frame(s) the previous filter graph "
++           "was holding\n", send ? "Sending" : "Dropping", (int)nb);
++
++    while (av_fifo_read(flushed, &frame, 1) >= 0) {
++        if (send && ret >= 0 && !fgt->eof_out[ofp->ofilter.index]) {
++            ofp->last_out = (Timestamp){ frame->pts, frame->time_base };
++            ret = fg_output_filtered(ofp, fgt, frame);
++        }
++        av_frame_free(&frame);
++    }
++    av_fifo_freep2(&flushed);
++
++    return ret;
++}
++
+ /* retrieve all frames available at filtergraph outputs
+  * and send them to consumers */
+ static int read_frames(FilterGraph *fg, FilterGraphThread *fgt,
+@@ -3237,6 +3353,223 @@ static const char *unknown_if_null(const
+     return str ? str : "unknown";
+ }
+ 
++/* The most frames flush_old_graph() takes from one output. A filter that is
++ * one or a few frames behind stays far below this. An output that gives more
++ * is left as it was, which bounds the time and the memory a reinit can cost. */
++#define FLUSH_MAX_VIDEO_FRAMES  16
++#define FLUSH_MAX_AUDIO_FRAMES 256
++
++/* Mark in seen[], one entry per filter of the graph, the filters that the
++ * data of sink passes through. */
++static void mark_upstream(const AVFilterGraph *graph, const AVFilterContext *sink,
++                          uint8_t *seen)
++{
++    int again = 1;
++
++    for (unsigned i = 0; i < graph->nb_filters; i++)
++        seen[i] = graph->filters[i] == sink;
++
++    // 1: reached, 2: reached and its inputs are marked
++    while (again) {
++        again = 0;
++        for (unsigned i = 0; i < graph->nb_filters; i++) {
++            const AVFilterContext *f = graph->filters[i];
++
++            if (seen[i] != 1)
++                continue;
++            seen[i] = 2;
++
++            for (unsigned j = 0; j < f->nb_inputs; j++)
++                for (unsigned k = 0; f->inputs[j] && k < graph->nb_filters; k++)
++                    if (graph->filters[k] == f->inputs[j]->src && !seen[k]) {
++                        seen[k] = 1;
++                        again   = 1;
++                    }
++        }
++    }
++}
++
++/* Is this frame, which the old graph gave out after its inputs were closed,
++ * one that it was holding? prev is the frame of this output before it. */
++static int flushed_frame_fits(const FilterGraph *fg, const FilterGraphThread *fgt,
++                              const uint8_t *seen, const InputFilter *changed,
++                              const AVFrame *next, Timestamp prev,
++                              const AVFrame *frame)
++{
++    if (frame->pts == AV_NOPTS_VALUE || frame->hw_frames_ctx)
++        return 0;
++
++    // in rising order after what the output gave before
++    if (prev.tb.num &&
++        (prev.ts == AV_NOPTS_VALUE ||
++         av_compare_ts(frame->pts, frame->time_base, prev.ts, prev.tb) <= 0))
++        return 0;
++
++    // Before the end of the data of every input it is made from. A frame at
++    // or after that end is padding or a tail, or lacks data of an input that
++    // is behind; the new graph gives out that stretch of time itself.
++    for (int i = 0; i < fg->nb_inputs; i++) {
++        const InputFilter *ifilter = fg->inputs[i];
++        const InputFilterPriv *ifp = (const InputFilterPriv*)ifilter;
++        unsigned idx = 0;
++
++        if (ifp->type_src == AVMEDIA_TYPE_SUBTITLE || fgt->eof_in[i] || ifp->eof)
++            continue;
++
++        while (idx < fgt->graph->nb_filters &&
++               fgt->graph->filters[idx] != ifilter->filter)
++            idx++;
++        if (idx == fgt->graph->nb_filters || !seen[idx])
++            continue;
++
++        if (av_compare_ts(frame->pts, frame->time_base,
++                          ifp->fed_end.ts, ifp->fed_end.tb) >= 0)
++            return 0;
++        if (ifilter == changed &&
++            av_compare_ts(frame->pts, frame->time_base,
++                          next->pts, next->time_base) >= 0)
++            return 0;
++    }
++
++    return 1;
++}
++
++/* The filtergraph is about to be replaced, because the parameters of the
++ * frame next changed or a reinit was asked for. Filters in it can hold frames
++ * they have not given out yet: a deinterlacer that waits for the following
++ * picture, the last samples of a resampler. Freeing the graph loses them.
++ * So the graph is ended the way the end of the input ends it: its inputs are
++ * closed and its outputs are read.
++ *
++ * What comes out is kept for an output only if all of this holds; otherwise
++ * it is dropped, and the output gets exactly what it got before this code
++ * existed:
++ *  - the output reaches its end, within FLUSH_MAX_*_FRAMES. apad, tpad and
++ *    loop never end once their input has;
++ *  - every frame has a timestamp, later than the frame before it and earlier
++ *    than both the end of what was sent into the graph and the frame that
++ *    brings the change (flushed_frame_fits());
++ *  - software frames only: this was not tried with hardware frames.
++ * A kept frame is not sent on here. It waits in ofp->flushed until the next
++ * frame of that output shows that it comes before it (flushed_release()).
++ *
++ * frame is scratch space. */
++static void flush_old_graph(FilterGraph *fg, FilterGraphThread *fgt,
++                            const InputFilter *changed, const AVFrame *next,
++                            AVFrame *frame)
++{
++    AVFilterGraph *graph = fgt->graph;
++    const char *off = getenv("NOMERCY_REINIT_FLUSH");
++    uint8_t *seen;
++    int wanted = 0;
++
++    // NOMERCY_REINIT_FLUSH=0 switches this off: the graph is freed as it was
++    if ((off && !strcmp(off, "0")) || next->pts == AV_NOPTS_VALUE)
++        return;
++
++    for (int i = 0; i < fg->nb_inputs; i++) {
++        const InputFilterPriv *ifp = ifp_from_ifilter(fg->inputs[i]);
++
++        if (!fg->inputs[i]->filter)
++            return;
++        if (ifp->type_src != AVMEDIA_TYPE_SUBTITLE && !fgt->eof_in[i] &&
++            !ifp->eof && !ifp->fed_end.tb.num)
++            return;
++    }
++
++    for (int i = 0; i < fg->nb_outputs; i++) {
++        const OutputFilterPriv *ofp = ofp_from_ofilter(fg->outputs[i]);
++        AVFilterContext *sink = fg->outputs[i]->filter;
++
++        // an output that still waits for the verdict on an earlier flush is
++        // skipped: one verdict at a time
++        if (sink && !fgt->eof_out[i] && !ofp->flushed &&
++            !av_buffersink_get_hw_frames_ctx(sink))
++            wanted = 1;
++    }
++    if (!wanted)
++        return;
++
++    seen = av_malloc(graph->nb_filters);
++    if (!seen)
++        return;
++
++    for (int i = 0; i < fg->nb_inputs; i++) {
++        const InputFilterPriv *ifp = ifp_from_ifilter(fg->inputs[i]);
++        AVFilterContext *src = fg->inputs[i]->filter;
++
++        // fed_end is in the time base this graph was configured with
++        if (!av_buffersrc_get_status(src))
++            av_buffersrc_close(src, ifp->fed_end.tb.num ? ifp->fed_end.ts :
++                                                          AV_NOPTS_VALUE, 0);
++    }
++
++    for (int i = 0; i < fg->nb_outputs; i++) {
++        OutputFilterPriv *ofp = ofp_from_ofilter(fg->outputs[i]);
++        AVFilterContext *sink = fg->outputs[i]->filter;
++        const int  video = fg->outputs[i]->type == AVMEDIA_TYPE_VIDEO;
++        const size_t max = video ? FLUSH_MAX_VIDEO_FRAMES : FLUSH_MAX_AUDIO_FRAMES;
++        Timestamp   prev = ofp->last_out;
++        AVFifo  *flushed;
++        int ended = 0, ret;
++
++        if (!sink || fgt->eof_out[i] || ofp->flushed ||
++            av_buffersink_get_hw_frames_ctx(sink))
++            continue;
++
++        flushed = av_fifo_alloc2(1, sizeof(AVFrame*), AV_FIFO_FLAG_AUTO_GROW);
++        if (!flushed)
++            break;
++
++        mark_upstream(graph, sink, seen);
++
++        while (1) {
++            AVFrame *keep;
++
++            ret = av_buffersink_get_frame_flags(sink, frame, 0);
++            if (ret < 0) {
++                ended = ret == AVERROR_EOF;
++                break;
++            }
++            frame->time_base = av_buffersink_get_time_base(sink);
++
++            if (av_fifo_can_read(flushed) >= max ||
++                !flushed_frame_fits(fg, fgt, seen, changed, next, prev, frame) ||
++                !(keep = av_frame_alloc())) {
++                av_frame_unref(frame);
++                break;
++            }
++
++            // the duration fg_output_filtered() would give it, from this sink
++            if (video && !frame->duration) {
++                AVRational fr = av_buffersink_get_frame_rate(sink);
++                if (fr.num > 0 && fr.den > 0)
++                    frame->duration = av_rescale_q(1, av_inv_q(fr), frame->time_base);
++            }
++
++            prev = (Timestamp){ frame->pts, frame->time_base };
++            av_frame_move_ref(keep, frame);
++            if (av_fifo_write(flushed, &keep, 1) < 0) {
++                av_frame_free(&keep);
++                break;
++            }
++        }
++
++        ofp->flushed = flushed;
++        if (!ended) {
++            av_log(ofp, AV_LOG_VERBOSE, "The filter graph gives out more at "
++                   "its end than frames it was holding: dropped, as before\n");
++            flushed_free(ofp);
++        } else if (!av_fifo_can_read(flushed)) {
++            flushed_free(ofp);
++        } else
++            av_log(ofp, AV_LOG_VERBOSE, "The filter graph was holding %d "
++                   "frame(s)\n", (int)av_fifo_can_read(flushed));
++    }
++
++    av_free(seen);
++}
++
+ static int send_frame(FilterGraph *fg, FilterGraphThread *fgt,
+                       InputFilter *ifilter, AVFrame *frame, int force_reinit)
+ {
+@@ -3333,6 +3666,8 @@ static int send_frame(FilterGraph *fg, F
+         }
+ 
+         ret = fgt->graph ? read_frames(fg, fgt, tmp) : 0;
++        if (ret >= 0 && fgt->graph)
++            flush_old_graph(fg, fgt, ifilter, frame, tmp);
+         av_frame_free(&tmp);
+         if (ret < 0)
+             return ret;
+@@ -3394,6 +3729,7 @@ static int send_frame(FilterGraph *fg, F
+         return AVERROR(ENOMEM);
+     fd->wallclock[LATENCY_PROBE_FILTER_PRE] = av_gettime_relative();
+ 
++    ifilter_note_fed(ifp, frame);
+     ret = av_buffersrc_add_frame_flags(ifilter->filter, frame,
+                                        AV_BUFFERSRC_FLAG_PUSH);
+     if (ret < 0) {
