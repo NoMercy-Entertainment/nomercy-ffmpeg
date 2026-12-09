@@ -773,6 +773,12 @@
   - Not shown before this build: the filter on ARM, on macOS and Metal, and
     on a GPU other than one desktop card. It was developed on x86-64 Linux
     and Windows.
+  - The converter is `tools/upscale-gguf`: gguf-py writes the file, every
+    tensor of the weights is checked before that, and spandrel has to agree
+    on what the file is where it knows the network. It makes the five
+    released models byte for byte, so nothing released changes with it, and
+    spandrel's own networks give the pictures the filter's tests compare
+    with, to the last bit.
 
 ### v1.0.35 - May 22, 2026
 
