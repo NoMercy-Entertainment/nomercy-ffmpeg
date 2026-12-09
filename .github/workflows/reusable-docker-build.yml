@@ -363,13 +363,45 @@ jobs:
           # not tee's.
           BUILD_LOG="$(mktemp)"
 
+          # A build that never started is not a build attempt. BuildKit can
+          # answer the very first request of a build with
+          #   ERROR: failed to build: NotFound: forwarding Ping: no such job <id>
+          # and docker then exits after about half a minute without having
+          # pulled or built anything: that one line is the whole log. Seen
+          # three times on these runners, each time at the start of a platform
+          # build, when the seven of them begin together: windows-x86_64 on
+          # 2026-12-04 and linux-aarch64 on 2026-12-08, where the second
+          # attempt started fine, and darwin-x86_64 on 2026-12-09, where the
+          # second attempt, 30 seconds later, met it again and the platform
+          # failed, which also kept the export and every smoke test of that
+          # run from running.
+          #
+          # Starting again costs nothing, so it does not use up one of the two
+          # build attempts: up to four more starts, after 60, 120, 180 and 240
+          # seconds. Only when that line is all there is. A build that got
+          # further and then failed is a build attempt, whatever it says.
+          MAX_NOT_STARTED=4
+          NOT_STARTED=0
+
           MAX_BUILD_ATTEMPTS=2
           for attempt in $(seq 1 $MAX_BUILD_ATTEMPTS); do
             echo "🔄 Build attempt $attempt/$MAX_BUILD_ATTEMPTS"
-            set +e
-            docker buildx build --progress=plain $BUILD_ARGS 2>&1 | tee "$BUILD_LOG"
-            BUILD_EXIT=${PIPESTATUS[0]}
-            set -e
+            while :; do
+              set +e
+              docker buildx build --progress=plain $BUILD_ARGS 2>&1 | tee "$BUILD_LOG"
+              BUILD_EXIT=${PIPESTATUS[0]}
+              set -e
+              if [ $BUILD_EXIT -ne 0 ] && [ $NOT_STARTED -lt $MAX_NOT_STARTED ] \
+                 && [ "$(grep -c . "$BUILD_LOG")" -le 3 ] \
+                 && grep -q "forwarding Ping: no such job" "$BUILD_LOG"; then
+                NOT_STARTED=$((NOT_STARTED + 1))
+                NOT_STARTED_WAIT=$((NOT_STARTED * 60))
+                echo "⏳ The build did not start (BuildKit: no such job). Starting it again in ${NOT_STARTED_WAIT}s (${NOT_STARTED}/${MAX_NOT_STARTED}); this is not a build attempt."
+                sleep $NOT_STARTED_WAIT
+                continue
+              fi
+              break
+            done
 
             if [ $BUILD_EXIT -eq 0 ]; then
               echo "✅ Build succeeded on attempt $attempt"
