@@ -1416,6 +1416,148 @@ static void nm_vk_make_safe(void) { }
 
 #endif /* NM_VK_ICD_GUARD */
 
+/* ===================================================================== */
+/* The Vulkan path: cooperative matrices and 16-bit floats, on or off    */
+/* ===================================================================== */
+
+/*
+ * What ggml does, read in ggml-vulkan.cpp of whisper.cpp v1.9.6 (ggml 1.0.0),
+ * because everything below follows from it:
+ *
+ *   - The switch is the environment and nothing else. ggml_vk_get_device()
+ *     tests GGML_VK_DISABLE_COOPMAT, GGML_VK_DISABLE_COOPMAT2 and
+ *     GGML_VK_DISABLE_F16 with getenv() for presence, while it builds a
+ *     device. ggml_backend_vk_device_init() ignores its `params` argument, and
+ *     ggml-vulkan.h has no function that takes a path.
+ *
+ *   - It is read once per device. ggml_vk_get_device(idx) builds the device
+ *     the first time anything asks for index idx, keeps it in
+ *     vk_instance.devices[idx] and hands that same one out until the process
+ *     ends. The shaders are chosen and compiled in that same first call
+ *     (ggml_vk_load_shaders), so a later change of the variables cannot reach
+ *     a device that exists. A backend (ggml_backend_dev_init) only refers to
+ *     its device: there is no path per backend, and so none per filter.
+ *
+ *   - "The first time anything asks" is ggml_backend_dev_init(), and equally
+ *     ggml_backend_dev_buffer_type() and a supports_op query. In this file
+ *     that is nm_vk_scan() with `verify` set, which nm_backend_discover() runs
+ *     in this process where no probe child did it (Windows, and anywhere with
+ *     NOMERCY_VK_ICD_GUARD=0), and nm_ggml_backend_init(). whisper.cpp opens
+ *     its device itself and does not come through here at all.
+ *
+ *   - The line ggml prints when it lists the devices ("... | fp16: 1 | ... |
+ *     matrix cores: KHR_coopmat") is not the device's choice.
+ *     ggml_vk_print_gpu_info() runs when the registry is built, reads the same
+ *     variables a second time for its own text and keeps nothing. It shows
+ *     what the environment said at the listing; the device reads it again
+ *     when it starts. With use_gpu=0 the line is still printed, and no device
+ *     starts.
+ *
+ * So the choice cannot be made per filter, and this layer cannot see every
+ * device start (whisper.cpp's it cannot). What it can do is be the one writer
+ * of the three variables and stop writing at a moment every ggml filter
+ * passes before it can start a device: the discovery, nm_backend_discover().
+ * Before it, a request sets what it needs. In it, the environment is read once
+ * and kept (nm_vk_path_taken). After it nothing is written, so every device
+ * that starts later reads what was kept, and a filter that asks afterwards is
+ * told what that was. Stopping at the discovery on every platform, and not at
+ * the first device start, is deliberate: on Windows the discovery is the first
+ * device start, and elsewhere a device that whisper.cpp started is one this
+ * file never hears of.
+ *
+ * What this cannot hold against: code that changes the three variables after
+ * the discovery without asking here. A device that starts after such a change
+ * is on another path than nm_ggml_vk_path() reports.
+ */
+#if !defined(NM_NO_VULKAN)
+
+static const struct {
+    int flag;
+    const char *name;
+} nm_vk_path_vars[] = {
+    { NM_GGML_VK_NO_COOPMAT, "GGML_VK_DISABLE_COOPMAT"  },
+    { NM_GGML_VK_NO_COOPMAT, "GGML_VK_DISABLE_COOPMAT2" },
+    { NM_GGML_VK_NO_F16,     "GGML_VK_DISABLE_F16"      },
+};
+
+#define NM_VK_PATH_NB_VARS ((int) (sizeof(nm_vk_path_vars) / sizeof(nm_vk_path_vars[0])))
+#define NM_VK_PATH_ALL     (NM_GGML_VK_NO_COOPMAT | NM_GGML_VK_NO_F16)
+
+/* Both are written once, in nm_vk_path_freeze(), under the lock. A request
+ * reads nm_vk_path_final under the lock; nm_ggml_vk_path() reads
+ * nm_vk_path_taken after nm_backend_once(), which is the same
+ * happens-before the other accessors rely on for nm_gpu_n. */
+static int nm_vk_path_final;
+static int nm_vk_path_taken;
+
+/* The one-time initialisation below has pthread_once / InitOnceExecuteOnce.
+ * A request may come many times before it, from any filter's init(), so it
+ * needs a lock instead: the one that needs no initialisation call of its own
+ * on either side, for the same reason the once-guards were chosen. */
+#if defined(_WIN32)
+static SRWLOCK nm_vk_path_mutex = SRWLOCK_INIT;
+
+static void nm_vk_path_lock(void)   { AcquireSRWLockExclusive(&nm_vk_path_mutex); }
+static void nm_vk_path_unlock(void) { ReleaseSRWLockExclusive(&nm_vk_path_mutex); }
+#else
+static pthread_mutex_t nm_vk_path_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void nm_vk_path_lock(void)   { pthread_mutex_lock(&nm_vk_path_mutex); }
+static void nm_vk_path_unlock(void) { pthread_mutex_unlock(&nm_vk_path_mutex); }
+#endif
+
+/* The flags the environment holds at this moment. A flag counts only when
+ * EVERY variable behind it is there: with GGML_VK_DISABLE_COOPMAT alone a card
+ * that has NV_cooperative_matrix2 still multiplies with it (ggml tests the two
+ * separately), and that is not the path NM_GGML_VK_NO_COOPMAT promises. */
+static int nm_vk_path_env(void)
+{
+    int flags = NM_VK_PATH_ALL;
+    int i;
+
+    for (i = 0; i < NM_VK_PATH_NB_VARS; i++)
+        if (!getenv(nm_vk_path_vars[i].name))
+            flags &= ~nm_vk_path_vars[i].flag;
+    return flags;
+}
+
+/* Only ever called for a variable that is not there, so nothing of the user's
+ * is overwritten. */
+static void nm_vk_path_set(const char *name)
+{
+#if defined(_WIN32)
+    /* _putenv(), not SetEnvironmentVariable(): ggml asks getenv(), which reads
+     * the C runtime's own copy of the environment, and only the runtime's
+     * function changes that copy (it changes the process's block as well).
+     * The runtime copies the string, so a buffer on the stack is enough. */
+    char pair[64];
+
+    snprintf(pair, sizeof(pair), "%s=1", name);
+    _putenv(pair);
+#else
+    setenv(name, "1", 0);
+#endif
+}
+
+/* First thing in nm_backend_discover(): before the probe child is forked, so
+ * that the child opens the device with the variables its parent will have, and
+ * before this process can reach ggml. */
+static void nm_vk_path_freeze(void)
+{
+    nm_vk_path_lock();
+    nm_vk_path_taken = nm_vk_path_env();
+    nm_vk_path_final = 1;
+    nm_vk_path_unlock();
+}
+
+#else  /* NM_NO_VULKAN */
+
+/* No Vulkan backend in this build (Darwin, the Linux x86_64 CPU build): the
+ * variables have no reader, so none is written and there is nothing to keep. */
+static void nm_vk_path_freeze(void) { }
+
+#endif /* NM_NO_VULKAN */
+
 /* How many GPU/IGPU devices this machine has, in ggml enumeration order, which
  * is the order whisper.cpp's gpu_device counts in. 0 whenever the GPU path is
  * unusable for any reason, so every accessor below can key off it alone. The
@@ -1478,6 +1620,9 @@ static void nm_backend_discover(void)
     const char *reg_name;
     int verified = 0;
     int n = 0;
+
+    /* The Vulkan path is final from here on: see nm_ggml_vk_request(). */
+    nm_vk_path_freeze();
 
     nm_vk_make_safe();
 
@@ -1618,9 +1763,52 @@ ggml_backend_t nm_ggml_backend_init(int use_gpu, int gpu_device)
          * to the shared state here: an earlier version cleared nm_gpu_dev,
          * which is a data race however benign the values are. Callers learn
          * what they actually got from the backend they are handed -
-         * af_stemsplit.c asks ggml_backend_is_cpu() - which is both race free
-         * and more truthful than a global flag could be. */
+         * af_stemsplit.c and af_lyricsalign.c ask ggml_backend_is_cpu() -
+         * which is both race free and more truthful than a global flag could
+         * be. */
     }
 
     return ggml_backend_cpu_init();
+}
+
+/* The one function here that does NOT run the discovery: it has to come before
+ * it. It reads and writes the environment and nothing else, so it is safe
+ * before the guard has made this process safe for Vulkan. */
+int nm_ggml_vk_request(int flags)
+{
+#if defined(NM_NO_VULKAN)
+    (void) flags;
+    return -1;
+#else
+    int have, i;
+
+    flags &= NM_VK_PATH_ALL;
+
+    nm_vk_path_lock();
+    if (!nm_vk_path_final) {
+        for (i = 0; i < NM_VK_PATH_NB_VARS; i++)
+            if ((flags & nm_vk_path_vars[i].flag) && !getenv(nm_vk_path_vars[i].name))
+                nm_vk_path_set(nm_vk_path_vars[i].name);
+        /* Read back, not assumed: a variable that could not be set is a
+         * request that was not granted. */
+        have = nm_vk_path_env();
+    } else {
+        /* Too late to change anything. What the process has may still be what
+         * was asked for, and then the answer is yes all the same. */
+        have = nm_vk_path_taken;
+    }
+    nm_vk_path_unlock();
+
+    return (have & flags) == flags;
+#endif
+}
+
+int nm_ggml_vk_path(void)
+{
+    nm_backend_once();
+#if defined(NM_NO_VULKAN)
+    return -1;
+#else
+    return nm_vk_path_taken;
+#endif
 }
