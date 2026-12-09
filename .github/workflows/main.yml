@@ -384,6 +384,61 @@ jobs:
           chmod +x tests/lib/glibc-hosts.sh
           tests/lib/glibc-hosts.sh ./ffmpeg "${RUNNER_TEMP}/whisper-assets/ggml-base.en.bin" "${RUNNER_TEMP}/whisper-assets/jfk.wav"
 
+      # The upscale check on real ARM (#149). The entry above is the only one
+      # that executes a linux-aarch64 build, so it is also where the released
+      # filter's own tests can run against it: every model against PyTorch's
+      # pictures of the same frames, on the CPU, which here is ggml's NEON
+      # code under Linux. The same script and the same pinned assets as the
+      # x86_64 and macOS entries (tests/lib/upscale.sh, upscale-assets.sh);
+      # the suite's checker is Python with numpy, the version the other
+      # entries install. A skip is a failure here, as UPSCALE_TEST_REQUIRED
+      # makes it there.
+      - name: Set up Python for the upscale check (linux-aarch64 glibc hosts)
+        if: matrix.kind == 'glibc-hosts'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Fetch upscale test assets (linux-aarch64 glibc hosts)
+        if: matrix.kind == 'glibc-hosts'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --disable-pip-version-check numpy==2.4.6
+          chmod +x tests/lib/upscale-assets.sh
+          tests/lib/upscale-assets.sh "${RUNNER_TEMP}/upscale-assets" >> "$GITHUB_ENV"
+
+      - name: upscale tests on ARM (linux-aarch64)
+        if: matrix.kind == 'glibc-hosts'
+        shell: bash
+        run: |
+          set -uo pipefail
+          [[ "$(uname -m)" == aarch64 ]] || { echo "::error::this runner is $(uname -m), not aarch64"; exit 1; }
+          source tests/lib/upscale.sh
+          rc=0
+          FFMPEG="${GITHUB_WORKSPACE}/ffmpeg" test_upscale_suite || rc=$?
+          case "${rc}" in
+            0) echo "upscale: the released filter's own tests pass on linux-aarch64" ;;
+            2) echo "::error::the upscale check skipped itself on the ARM runner; it has to run here"; exit 1 ;;
+            *) echo "::error::the upscale check failed on linux-aarch64 (exit ${rc})"; exit 1 ;;
+          esac
+
+      # The ffmpeg tool ends the old filtergraph before it builds a new one
+      # at a change in the stream (#150, scripts/71-ffmpeg-reinit-flush.sh).
+      # It is a patch of our own to fftools, so every archive this runner can
+      # execute has to show it: twelve commands that lose a frame without the
+      # patch, and the commands it must leave byte for byte as they were,
+      # compared with the same binary run with NOMERCY_REINIT_FLUSH=0. It
+      # makes its inputs from lavfi sources and downloads nothing.
+      - name: Reinit flush test
+        if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64' || startsWith(matrix.platform, 'darwin-') || matrix.kind == 'glibc-hosts'
+        shell: bash
+        run: |
+          bin=./ffmpeg
+          [[ -f ./ffmpeg.exe ]] && bin=./ffmpeg.exe
+          chmod +x tests/reinit-flush.test.sh
+          tests/reinit-flush.test.sh "${bin}"
+
       - name: Smoke test (windows)
         if: matrix.kind == 'windows'
         shell: pwsh

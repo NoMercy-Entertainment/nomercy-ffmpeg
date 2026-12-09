@@ -88,6 +88,8 @@ selftest.sh <weights dir> [work dir] [fixtures dir]
 
 Measured on 2026-12-09 with the versions in `requirements.txt`, on Linux x86-64: all 18 checks pass, the five
 models are the released ones byte for byte, and spandrel's five pictures differ from the package's by exactly 0.
+The same on that day in the Docker image, built from this folder's `Dockerfile` (PyTorch 2.13.0, torchvision
+0.28.0, numpy 2.5.1): the 18 checks pass inside it, and a model converted through the image's entry point has the
+released SHA-256.
 
-Not done here: the Docker image has not been built, and the release workflow of nomercy-upscale-models still uses
-its own copy of the first converter.
+Not done here: the release workflow of nomercy-upscale-models still uses its own copy of the first converter.

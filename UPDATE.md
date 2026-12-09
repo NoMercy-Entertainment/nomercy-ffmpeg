@@ -309,6 +309,56 @@
   - The Python packages of the developer tools under `tools/` (model
     converters, the GPU container): none has an advisory at its pinned
     version, and each converter is pinned to reproduce a model file.
+- **Fixed: the `ffmpeg` tool lost frames when a stream changed halfway
+  (#150).** When a video changes size, or audio changes layout or sample
+  rate, the tool builds the filtergraph anew. It freed the old graph without
+  ending it. A filter that is a frame behind lost the frame it held: `yadif`,
+  `bwdif`, `upscale` with a video model, the last samples of a resampler.
+  `reverse` and `areverse` lost everything they held. At a constant frame
+  rate the hole was filled with a copy of the next frame (`dup=1` in the
+  log). The old graph is now ended first, the way the end of a file ends it,
+  and what it was holding goes to the output
+  (`scripts/includes/ffmpeg-reinit-flush.patch`, applied by
+  `scripts/71-ffmpeg-reinit-flush.sh`). It is a patch of our own: FFmpeg has
+  not fixed this (master of 2026-12-06 frees the graph the same way; open
+  there as issues 20981, 24690 and 25314 on code.ffmpeg.org, and the manual
+  says under `-reinit_filter` that buffered frames are lost).
+  - A file without such a change is encoded exactly as before.
+  - The frames are only passed on when it is certain they are frames the old
+    graph was holding. In every other case the output is what it was before:
+    graphs that never end by themselves (`apad`, `tpad=stop=-1`, `loop=-1`),
+    padding and echo tails, filters that move or restart timestamps, more
+    than 16 video or 256 audio frames held, and hardware frames.
+  - `tile` and `thumbnail` now give out their partly filled batch at a
+    change, as they do at the end of a file.
+  - `NOMERCY_REINIT_FLUSH=0` in the environment switches the new behaviour
+    off.
+  - Tested with `tests/reinit-flush.test.sh` (49 checks: 12 that fail without
+    the patch, 34 commands that must give byte for byte what they gave
+    before, 3 others), with all of FATE including its sample suite (5866
+    tests) and with the address sanitizer, in a small build of FFmpeg 9.1 on
+    Linux x86_64, with stock filters. The test now runs in CI's smoke job
+    against every archive the runner can execute. The Windows build of the
+    test run of 2026-12-09, which lacks the patch, fails the same 12.
+  - Not covered: hardware decoding and hardware filters (unchanged: a
+    hardware deinterlacer still loses its frame); a holding filter in front
+    of endless padding; `overlay` and `amix` with two live inputs are mended
+    only when the inputs happen to be level at the change. The `upscale`
+    filter's own test of this still leaves the lost frame out; it can ask for
+    it with the filter's next release.
+- lyricsalign 1.3.1 (#151): a GPU that was listed and does not start is no
+  longer taken for the GPU. With `use_gpu=1` the filter then named the GPU in
+  its log and in `lavfi.lyricsalign.backend` while the work ran on the CPU, on
+  a second CPU backend that had ggml's own thread count and not `threads`. It
+  now warns `the GPU device did not start; running on the CPU`, reports `cpu`,
+  and computes on the CPU backend that has the thread count. The output does
+  not change. Found by reading, while the upscale filter was written. Shown
+  with a GPU that is listed and refuses to start (a fake device in ggml's
+  registry, `tools/ggml-variants/fake-gpu.c`), in a small native build of
+  FFmpeg 9.1 with the filter: before, the log named the GPU; after, the
+  warning and `cpu`. The other cases (no GPU, a GPU that starts, `use_gpu=0`)
+  log the same before and after, and the address sanitizer's allocator finds
+  no leak. Not run with a real model in that build.
 - lyricsalign 1.3.0, silence (#142): a phone cannot stand where nobody sings.
   A forced alignment has to put every phone somewhere, and nothing told it
   that a frame in which the vocal stem is digital silence cannot hold one. On
@@ -402,6 +452,43 @@
   closed for Spleeter. Nothing changes on other machines: `use_gpu=auto`
   never took a GPU for Spleeter, and a Vulkan card still runs it under
   `use_gpu=1`.
+- ggml filters, the Vulkan path (#148): the shared layer (`nm_ggml_cpu.h`)
+  has two new functions, `nm_ggml_vk_request()` and `nm_ggml_vk_path()`.
+  - Why: `upscale` (its `gpu_exact`) and `stemsplit` each set ggml's
+    variables themselves (`GGML_VK_DISABLE_COOPMAT`,
+    `GGML_VK_DISABLE_COOPMAT2`, `GGML_VK_DISABLE_F16`). That comes too late
+    when another ggml filter of the same command looked for the GPU first,
+    and the filter then does not know which path it computes on.
+  - A filter asks in its `init()`, before any GPU is looked for, for a path
+    without cooperative matrices (`NM_GGML_VK_NO_COOPMAT`) or without 16-bit
+    floats (`NM_GGML_VK_NO_F16`). The layer sets the variables and leaves a
+    variable the user set as it is. Afterwards a filter can ask which path
+    the process has. A request that comes too late is refused, and the filter
+    is told.
+  - It is still one path for the whole process: ggml 1.0.0 reads the
+    variables once per device, when the device first starts, and keeps the
+    result for every backend on it (read in its source; a path per filter
+    would take a patch to ggml of an estimated 80 to 150 lines, not written).
+  - Nothing changes in this release for a user: `whisper` and `lyricsalign`
+    do not use the functions, and `upscale` 0.1.0 and `stemsplit` 2.0.2 set
+    the variables themselves until their next releases. On macOS (Metal) both
+    functions answer -1 and do nothing.
+  - Tested with `tools/ggml-variants/vk-path-test.sh` against the real ggml
+    1.0.0: 61 runs on Linux (with a fake GPU in ggml's registry, and with
+    lavapipe), 12 on Windows with an RTX 3070. A request in time changes the
+    path the device takes (difference from the CPU 0.0078 at ggml's default,
+    0.000003 with both flags, for one matrix product); a late one changes
+    nothing and says so. Compiled for Linux and with mingw; not compiled here
+    for FreeBSD, macOS and windows-aarch64.
+- CI: the upscale filter's tests also run on linux-aarch64 (#149), in the
+  smoke entry on GitHub's ARM runner, the only one that executes that build:
+  every model against PyTorch's pictures, on the CPU, which there is ggml's
+  NEON code under Linux. Until now the filter was built for linux-aarch64 and
+  never run. windows-aarch64 and FreeBSD stay unrun: no CI machine executes
+  those builds. Before the first CI run of this step: the linux-aarch64
+  archive of the test build of 2026-12-09 in an emulated ARM64 Ubuntu 24.04
+  container passes the suite, 73 passed and 0 failed, at the CPU level
+  `armv8.2+dotprod+fp16+i8mm`. Real ARM hardware runs it first in CI.
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover
@@ -772,9 +859,12 @@
     `tests/lib/upscale-assets.sh`).
   - Shown by a CI test build of 2026-12-09 (run 48232674857): the filter's
     tests pass on the CPU with the archives' binaries of linux-x86_64,
-    windows-x86_64, darwin-arm64 and darwin-x86_64. Not shown: Metal, a GPU
-    other than one desktop card (Vulkan, 8 GB), and the filter on ARM Linux,
-    ARM Windows and FreeBSD, where it is built and its tests are not run.
+    windows-x86_64, darwin-arm64 and darwin-x86_64 (73 passed, 0 failed on
+    each). On darwin-arm64 the one test that runs at the GPU default went
+    through Metal: one frame of `realesr-animevideov3`, within 0.03 of
+    PyTorch's picture. Not shown: more of Metal than that one frame, a GPU
+    other than one desktop card (Vulkan, 8 GB), and the filter on ARM
+    Windows and FreeBSD, where it is built and nothing runs it.
   - `tools/upscale-gguf` pins PyTorch 2.13.0 with torchvision 0.28.0: 2.12.1
     has CVE-2025-3000 (GHSA-rrmf-rvhw-rf47, low). The tool's self-test passes
     with them (18 of 18), the five models byte for byte the released ones.
