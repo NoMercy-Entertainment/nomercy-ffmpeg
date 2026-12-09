@@ -770,9 +770,14 @@
     binary, on the CPU: every model against PyTorch's pictures of the same
     frames (`tests/lib/upscale.sh`, assets pinned by digest in
     `tests/lib/upscale-assets.sh`).
-  - Not shown before this build: the filter on ARM, on macOS and Metal, and
-    on a GPU other than one desktop card. It was developed on x86-64 Linux
-    and Windows.
+  - Shown by a CI test build of 2026-12-09 (run 48232674857): the filter's
+    tests pass on the CPU with the archives' binaries of linux-x86_64,
+    windows-x86_64, darwin-arm64 and darwin-x86_64. Not shown: Metal, a GPU
+    other than one desktop card (Vulkan, 8 GB), and the filter on ARM Linux,
+    ARM Windows and FreeBSD, where it is built and its tests are not run.
+  - `tools/upscale-gguf` pins PyTorch 2.13.0 with torchvision 0.28.0: 2.12.1
+    has CVE-2025-3000 (GHSA-rrmf-rvhw-rf47, low). The tool's self-test passes
+    with them (18 of 18), the five models byte for byte the released ones.
   - The converter is `tools/upscale-gguf`: gguf-py writes the file, every
     tensor of the weights is checked before that, and spandrel has to agree
     on what the file is where it knows the network. It makes the five

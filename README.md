@@ -39,10 +39,10 @@ Every NoMercy-only component has its own Wiki page.
 
 - **stemsplit** — splits a music track into vocals and accompaniment, with Spleeter or RoFormer engines. [Filter-stemsplit](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-stemsplit) ([Spleeter](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-stemsplit-Spleeter), [RoFormer](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-stemsplit-RoFormer))
 - **lyricsalign** — places known lyric text on a vocal stem by forced alignment. [Filter-lyricsalign](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-lyricsalign)
-- **upscale** — enlarges video with a super-resolution network (Real-ESRGAN, AnimeSR), for converting ahead of time. Models: [nomercy-upscale-models](https://github.com/NoMercy-Entertainment/nomercy-upscale-models); the plan and the measurements: [#107](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/issues/107)
+- **upscale** — enlarges video with a super-resolution network (Real-ESRGAN, AnimeSR), for converting ahead of time. [Filter-upscale](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-upscale). Models: [nomercy-upscale-models](https://github.com/NoMercy-Entertainment/nomercy-upscale-models); the plan and the measurements: [#107](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/issues/107)
 - **trailingsilence** — reports where the audible content of a stream ends. [Filter-trailingsilence](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-trailingsilence)
 - **keydetect** — detects the musical key and chord progression of a track. [Filter-keydetect](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-keydetect)
-- **beatdetect** — reports tempo in BPM, beat positions and a confidence value. [Filter-beatdetect](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-beatdetect)
+- **beatdetect** — reports tempo in BPM, the beat positions, the bar starts (beat one) and a confidence value. [Filter-beatdetect](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/wiki/Filter-beatdetect)
 
 ### Muxers
 
