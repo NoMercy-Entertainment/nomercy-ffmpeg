@@ -343,9 +343,12 @@
   - Not covered: hardware decoding and hardware filters (unchanged: a
     hardware deinterlacer still loses its frame); a holding filter in front
     of endless padding; `overlay` and `amix` with two live inputs are mended
-    only when the inputs happen to be level at the change. The `upscale`
-    filter's own test of this still leaves the lost frame out; it can ask for
-    it with the filter's next release.
+    only when the inputs happen to be level at the change.
+  - With the `upscale` filter's video model, measured by the filter's project
+    in its own build with this patch: four frames of one size and three of
+    another give all seven, byte for byte those of the two parts alone. The
+    filter's suite asks for that from upscale 0.1.1 on, in a tool that has
+    the patch.
 - lyricsalign 1.3.1 (#151): a GPU that was listed and does not start is no
   longer taken for the GPU. With `use_gpu=1` the filter then named the GPU in
   its log and in `lavfi.lyricsalign.backend` while the work ran on the CPU, on
@@ -469,10 +472,11 @@
     variables once per device, when the device first starts, and keeps the
     result for every backend on it (read in its source; a path per filter
     would take a patch to ggml of an estimated 80 to 150 lines, not written).
-  - Nothing changes in this release for a user: `whisper` and `lyricsalign`
-    do not use the functions, and `upscale` 0.1.0 and `stemsplit` 2.0.2 set
-    the variables themselves until their next releases. On macOS (Metal) both
-    functions answer -1 and do nothing.
+  - Who uses it: `upscale` from 0.1.1 on, which this release takes (see the
+    upscale entry). `stemsplit` 2.0.2 still sets the variables itself, until
+    its next release. `whisper` and `lyricsalign` do not use the functions
+    and behave as before. On macOS (Metal) both functions answer -1 and do
+    nothing.
   - Tested with `tools/ggml-variants/vk-path-test.sh` against the real ggml
     1.0.0: 61 runs on Linux (with a fake GPU in ggml's registry, and with
     lavapipe), 12 on Windows with an RTX 3070. A request in time changes the
@@ -847,7 +851,7 @@
     itself; with the compact models and the video model that does not change
     the picture.
   - How it is built: `scripts/70-upscale.sh` takes the filter at its newest
-    release from its own repository (ffmpeg-upscale, v0.1.0 at the time of
+    release from its own repository (ffmpeg-upscale, v0.1.1 at the time of
     writing), as the build takes stemsplit, and puts it into the FFmpeg
     source with the filter's own `install.sh`. From Forgejo's API only: this
     filter has no file in the sources mirror. CI resolves the tag once per
@@ -865,6 +869,17 @@
     PyTorch's picture. Not shown: more of Metal than that one frame, a GPU
     other than one desktop card (Vulkan, 8 GB), and the filter on ARM
     Windows and FreeBSD, where it is built and nothing runs it.
+  - upscale 0.1.1 (2026-12-09) asks the shared layer for its Vulkan path
+    instead of setting ggml's variables itself (#148). `gpu_exact=1` then
+    holds whatever the order of the ggml filters in a command; where it
+    still comes too late, the filter warns (`gpu_exact=1 came too late`) and
+    goes on on the fast path. On a Vulkan GPU every frame carries
+    `lavfi.upscale.vulkan_path`: `default`, `no_coopmat`, `no_f16` or
+    `no_coopmat+no_f16`, and the log says which path it is. No option
+    changed and the pictures are those of 0.1.0. The test build named above
+    ran 0.1.0; 0.1.1 with the real layer is first built by a second test
+    build. The pins of the check (`tests/lib/upscale-assets.sh`) are those of
+    0.1.1: its suite has five more tests, of a video that changes size.
   - `tools/upscale-gguf` pins PyTorch 2.13.0 with torchvision 0.28.0: 2.12.1
     has CVE-2025-3000 (GHSA-rrmf-rvhw-rf47, low). The tool's self-test passes
     with them (18 of 18), the five models byte for byte the released ones.

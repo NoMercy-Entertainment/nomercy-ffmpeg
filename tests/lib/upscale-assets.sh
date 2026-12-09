@@ -8,7 +8,7 @@
 #
 # What it fetches, and why each one is pinned:
 #
-#   * the ffmpeg-upscale v0.1.0 source archive -- its tests/filter.test.sh is
+#   * the ffmpeg-upscale v0.1.1 source archive -- its tests/filter.test.sh is
 #     the suite the check runs. The archive is the tag's, so the tests are the
 #     ones the filter was released with.
 #   * the package of that suite's files: models, frames and short videos, and
@@ -43,20 +43,20 @@ set -euo pipefail
 
 DIR="${1:?usage: upscale-assets.sh <dir>}"
 
-UPSCALE_TAG=v0.1.0
+UPSCALE_TAG=v0.1.1
 # Forgejo's API, not its web routes, for the reason tests/lib/stemsplit-assets.sh
 # gives. No sources mirror for this filter (the owner's decision of
 # 2026-12-08), so the archive has one place to come from.
 FORGEJO_API=https://forgejo.phillippepelzer.me/api/v1/repos/FiLL/ffmpeg-upscale
-# The suite comes from the commit the tag points at (0090897 is v0.1.0).
+# The suite comes from the commit the tag points at (6190403 is v0.1.1).
 # FILTER_SHA is the digest of src/vf_upscale.c at that commit; it is asserted
 # below, and it is the digest the build log of every platform must show
 # (scripts/70-upscale.sh prints it).
-SUITE_REF=0090897
-ARCHIVE_SHA=df017227abc02cb5d87e2757a51e2cee57593b40b31d0f1b2fa69d31a7226509
-FILTER_SHA=4c2abd6220fdc02c4fe6767eead2bce006a1968f28ac2e971e9e5ff63a59bb7e
+SUITE_REF=6190403
+ARCHIVE_SHA=43de6c345bb540b9079916b285c63e5ae88e807e67c17c32ce7e0ad93bbf089c
+FILTER_SHA=8d2a118d5d1a351be53144b82e40137296cda01f9dc55296a07da43bbe7dcb1f
 # The suite's files. Made at a531c6e of the filter's repository; nothing the
-# package holds changed between that commit and v0.1.0 (the tests that were
+# package holds changed between that commit and v0.1.1 (the tests that were
 # added need no new file).
 MODELS=https://github.com/NoMercy-Entertainment/nomercy-upscale-models/releases/download
 FIXTURES_TAG=test-fixtures-2026.12.08.2231
