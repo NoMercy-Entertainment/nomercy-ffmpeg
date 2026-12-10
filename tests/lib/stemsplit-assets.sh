@@ -205,7 +205,16 @@ if [[ ! -f "${ref_dir}/${ref_bin}" ]]; then
 	rm -rf "${ref_dir}"
 	mkdir -p "${ref_dir}"
 	case "${ref_ext}" in
-	zip)    (cd "${ref_dir}" && unzip -o -q "${ref_archive}" "${ref_bin}") ;;
+	zip)
+		# unzip is not on every Windows runner (GitHub's image of 2026-12-07
+		# has none on the PATH); Windows' own tar.exe reads zip files too.
+		if command -v unzip >/dev/null 2>&1; then
+			(cd "${ref_dir}" && unzip -o -q "${ref_archive}" "${ref_bin}")
+		elif [[ -x /c/Windows/System32/tar.exe ]]; then
+			(cd "${ref_dir}" && /c/Windows/System32/tar.exe -xf "$(native "${ref_archive}")" "${ref_bin}")
+		else
+			die "neither unzip nor Windows' tar.exe is here to unpack ${ref_archive} with"
+		fi ;;
 	tar.gz) tar -xzf "${ref_archive}" -C "${ref_dir}" "./${ref_bin}" ;;
 	esac
 	chmod +x "${ref_dir}/${ref_bin}" 2>/dev/null || true

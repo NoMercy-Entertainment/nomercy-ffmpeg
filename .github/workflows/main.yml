@@ -203,7 +203,23 @@ jobs:
           fi
           case "${{ matrix.ext }}" in
             tar.gz) tar -xzf "${archive}" ;;
-            zip)    unzip -o "${archive}" ;;
+            zip)
+              # unzip comes with Git for Windows and is not a given: GitHub's
+              # Windows image of 2026-12-07 (windows-2025-vs2026 20261207.335)
+              # has none on the PATH of this shell, and the windows-aarch64
+              # entry failed here with "unzip: command not found" while the
+              # windows-x86_64 entry, on the image before it, unpacked. Windows
+              # has a tar.exe of its own that reads zip files (bsdtar), so that
+              # is the second way; it gives the same bytes.
+              if command -v unzip >/dev/null 2>&1; then
+                unzip -o "${archive}"
+              elif [[ -x /c/Windows/System32/tar.exe ]]; then
+                echo "no unzip on this runner: unpacking with Windows' tar.exe"
+                /c/Windows/System32/tar.exe -xf "${archive}"
+              else
+                echo "❌ Neither unzip nor Windows' tar.exe is here to unpack ${archive} with"
+                exit 1
+              fi ;;
           esac
 
       # stemsplit release gates (contract §7 rule 7 and §8; design in

@@ -501,6 +501,13 @@
   own step and is tried up to eight times per tag over about 35 minutes,
   with the image staying on the runner. `tests/docker-build-retry.test.sh`
   runs the workflow's own lines with a registry that fails: 20 cases.
+- CI: the smoke test unpacks a Windows archive without `unzip` when the
+  runner has none. GitHub's Windows image of 2026-12-07 has no `unzip` on the
+  shell's PATH: the windows-aarch64 smoke entry of the test build of
+  2026-12-10 failed there before it tested anything, while windows-x86_64,
+  on the image before it, unpacked. Windows' own `tar.exe` reads zip files
+  and is the second way now, in the unpack step and where the stemsplit
+  check unpacks the previous release (`tests/lib/stemsplit-assets.sh`).
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover
