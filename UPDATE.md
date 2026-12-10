@@ -493,6 +493,14 @@
   archive of the test build of 2026-12-09 in an emulated ARM64 Ubuntu 24.04
   container passes the suite, 73 passed and 0 failed, at the CPU level
   `armv8.2+dotprod+fp16+i8mm`. Real ARM hardware runs it first in CI.
+- CI: a push to Docker Hub that fails no longer costs a second build. The
+  build command pushed the image itself, so a push that timed out counted as
+  a failed build and everything was built again, on a forced rebuild without
+  a cache: the base on 2026-12-09 (3 h 37 for two lost connections) and
+  freebsd-x86_64 on 2026-12-10. The build now only builds; the push is its
+  own step and is tried up to eight times per tag over about 35 minutes,
+  with the image staying on the runner. `tests/docker-build-retry.test.sh`
+  runs the workflow's own lines with a registry that fails: 20 cases.
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover

@@ -69,6 +69,79 @@ case_ "a real failure and then a build that works"                       0 2 "30
 case_ "the same error after real output is a build attempt, not a free start" 1 2 "30"           late late
 case_ "a failed start, a real failure, then a build that works"          0 3 "60 30"             nostart other ok
 
+# ---------------------------------------------------------------------------
+# The push, which comes after the loop and is not part of the build: a push
+# that fails is pushed again and nothing is built again. Before, the build
+# command pushed too, and a push that failed cost a whole second build.
+awk '/^          # The push is not part of the build/{on=1} on{print} on && /^          # end of the push$/{exit}' "$yml" \
+    | sed 's/^          //' | sed 's/\${{ inputs.platform }}/test-platform/; s/\${{ inputs.dockerfile }}/test.dockerfile/; s/\${{ github.sha }}/abc123/' >"$work/push.sh"
+grep -q 'MAX_PUSH_ATTEMPTS=8' "$work/push.sh" && grep -q '^# end of the push$' "$work/push.sh" || { echo "could not cut the push out of $yml"; exit 1; }
+if grep -v '^ *#' "$yml" | grep -q -- '--push'; then
+    echo "FAIL  the build command does not push"
+    echo "      a --push is back in $yml: a failed push would be a failed build again"
+    fails=$((fails + 1))
+else
+    echo "ok    the build command does not push"
+fi
+
+# push_case <name> <expected exit> <expected pushes> <expected sleeps> <image in the store: yes|no> <plan...>
+# a plan entry is what one docker push does: ok or fail
+push_case() {
+    local name="$1" want_exit="$2" want_pushes="$3" want_sleeps="$4" stored="$5" got_exit pushes sleeps builds
+    shift 5
+    printf '%s\n' "$@" >"$work/plan"
+    : >"$work/calls"; : >"$work/sleeps"; : >"$work/builds"
+    (
+        cd "$work"
+        docker() {
+            case "$1 $2" in
+            "buildx build") echo build >>"$work/builds"; return 0 ;;
+            "image inspect") [ "$stored" = yes ]; return ;;
+            esac
+            if [ "$1" != push ]; then return 0; fi
+            local n
+            n=$(($(wc -l <"$work/calls") + 1)); echo "$2" >>"$work/calls"
+            if [ "$(sed -n "${n}p" "$work/plan")" = ok ]; then return 0; fi
+            echo "Get \"https://registry-1.docker.io/v2/\": net/http: request canceled while waiting for connection"
+            return 1
+        }
+        sleep() { echo "$1" >>"$work/sleeps"; }
+        IMAGE="nomercyentertainment/ffmpeg-test-platform"
+        set -e
+        source "$work/push.sh"
+    ) >"$work/out" 2>&1
+    got_exit=$?
+    pushes=$(wc -l <"$work/calls" | tr -d ' ')
+    builds=$(wc -l <"$work/builds" | tr -d ' ')
+    sleeps="$(tr '\n' ' ' <"$work/sleeps" | sed 's/ $//')"
+    if [ "$got_exit" = "$want_exit" ] && [ "$pushes" = "$want_pushes" ] && [ "$sleeps" = "$want_sleeps" ] && [ "$builds" = 0 ]; then
+        echo "ok    $name"
+    else
+        echo "FAIL  $name"
+        echo "      exit $got_exit (expected $want_exit), $pushes pushes (expected $want_pushes), sleeps '$sleeps' (expected '$want_sleeps'), $builds builds (expected 0)"
+        tail -n 6 "$work/out" | sed 's/^/      | /'
+        fails=$((fails + 1))
+    fi
+}
+
+push_case "both tags are pushed, once each"                                   0 2  ""                           yes ok ok
+push_case "what happened on 2026-12-10: a push that times out is pushed again, nothing is built again" 0 3 "30" yes fail ok ok
+push_case "three failed pushes of the first tag, then it works"               0 5  "30 60 120"                 yes fail fail fail ok ok
+push_case "the second tag fails twice: the first is not pushed again"         0 4  "30 60"                      yes ok fail fail ok
+push_case "the waits stop growing at 600 s, and the eighth try can still work" 0 9 "30 60 120 240 480 600 600"  yes fail fail fail fail fail fail fail ok ok
+push_case "eight failed pushes fail the job, without a build"                 1 8  "30 60 120 240 480 600 600"  yes fail fail fail fail fail fail fail fail
+push_case "an image that is not in the store fails at once, without a push"   1 0  ""                           no  ok ok
+# the two tags, in the order the workflow names them: read from the calls of
+# one more run of the first case
+push_case "the two tags are pushed again in a fresh run" 0 2 "" yes ok ok
+if [ "$(tr '\n' ' ' <"$work/calls")" = "nomercyentertainment/ffmpeg-test-platform:latest nomercyentertainment/ffmpeg-test-platform:abc123 " ]; then
+    echo "ok    latest first, then the commit's tag"
+else
+    echo "FAIL  latest first, then the commit's tag"
+    echo "      pushed: $(tr '\n' ' ' <"$work/calls")"
+    fails=$((fails + 1))
+fi
+
 echo
 if [ "$fails" -eq 0 ]; then echo "the retry loop: all passed"; else echo "the retry loop: $fails failed"; fi
 exit "$((fails > 0))"

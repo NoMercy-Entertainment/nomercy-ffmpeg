@@ -324,11 +324,12 @@ jobs:
           # on this runner by a previous run. Critical for the matrix: it
           # guarantees each platform uses the base produced earlier this run,
           # not a cached local copy from an older run on this beast-unit.
-          # --push pushes to registry directly during build (no separate
-          # push step needed afterwards). Image lands in registry; any
-          # consumer (verify, export-artifacts) docker-pulls or docker-
-          # creates on demand. Avoids keeping a ~5GB image on local disk
-          # between build and push.
+          # No --push here: the push is its own step after the loop below,
+          # with its own retries. With the docker driver the built image is
+          # in this runner's image store either way ("writing image",
+          # "naming to" in the log), so nothing more is kept on disk than
+          # before. Any consumer (verify, export-artifacts) docker-pulls or
+          # docker-creates from the registry on demand.
           # The self-hosted runners build inside a Docker container capped at
           # 16 GiB by a memory cgroup, but `nproc` inside that container still
           # reports the host's 56 CPUs, so an uncapped `make -j$(nproc)` on a
@@ -354,7 +355,6 @@ jobs:
             ${BASE_TAG_FLAG} \
             ${SOURCE_REF_FLAGS} \
             --pull \
-            --push \
             ${{ inputs.context }}"
 
           # Stream Docker output live to the job log AND capture it to a file
@@ -459,10 +459,62 @@ jobs:
               exit 1
             fi
           done
-        # Inherit the five-day job limit instead of ending a long build early.
 
-      # No separate push step — `--push` in the build above pushes both
-      # tags (:latest and :${{ github.sha }}) to DockerHub during the build.
+          # The push is not part of the build. With --push in the build
+          # command a push that failed made the whole command fail, and that
+          # counted as a failed build: the next attempt built everything
+          # again, without a cache on a forced rebuild, for an image that was
+          # finished and sitting on this runner. Seen on 2026-12-09, when the
+          # base was built twice (3 h 37) for a push that lost its connection
+          # both times, and on 2026-12-10, when freebsd-x86_64 was built a
+          # second time after "registry-1.docker.io: Client.Timeout exceeded
+          # while awaiting headers".
+          #
+          # So a failed push is pushed again, and only pushed: up to eight
+          # tries per tag, waiting 30, 60, 120, 240, 480, 600 and 600 seconds,
+          # about 35 minutes in all. The registry skips the layers it already
+          # has, so a second try sends only what is missing. When every try
+          # fails the job fails with the image still built on the runner.
+          #
+          # The build above leaves the image in the runner's image store
+          # because the builder is the docker driver ("docker buildx use
+          # default" earlier in this job). A builder that keeps its result to
+          # itself would leave nothing to push, and that must fail here and
+          # now, not after eight tries.
+          MAX_PUSH_ATTEMPTS=8
+          for push_tag in latest "${{ github.sha }}"; do
+            if ! docker image inspect "${IMAGE}:${push_tag}" >/dev/null 2>&1; then
+              echo "💥 The build succeeded, but ${IMAGE}:${push_tag} is not in this runner's image store: nothing to push"
+              echo "## Build Failure Report" > build-failure-report.md
+              echo "Platform: ${{ inputs.platform }}" >> build-failure-report.md
+              echo "The build succeeded, but ${IMAGE}:${push_tag} is not in the runner's image store (is the builder the docker driver?)." >> build-failure-report.md
+              exit 1
+            fi
+            push_attempt=1
+            while :; do
+              echo "📤 Pushing ${IMAGE}:${push_tag} (try ${push_attempt}/${MAX_PUSH_ATTEMPTS})"
+              if docker push "${IMAGE}:${push_tag}"; then
+                echo "✅ Pushed ${IMAGE}:${push_tag}"
+                break
+              fi
+              if [ $push_attempt -ge $MAX_PUSH_ATTEMPTS ]; then
+                echo "💥 The image is built, and pushing ${IMAGE}:${push_tag} failed ${MAX_PUSH_ATTEMPTS} times"
+                echo "## Build Failure Report" > build-failure-report.md
+                echo "Platform: ${{ inputs.platform }}" >> build-failure-report.md
+                echo "Dockerfile: ${{ inputs.dockerfile }}" >> build-failure-report.md
+                echo "Timestamp: $(date)" >> build-failure-report.md
+                echo "The build succeeded. Pushing ${IMAGE}:${push_tag} failed ${MAX_PUSH_ATTEMPTS} times." >> build-failure-report.md
+                exit 1
+              fi
+              push_wait=$((30 * (2 ** (push_attempt - 1))))
+              if [ $push_wait -gt 600 ]; then push_wait=600; fi
+              echo "⏰ The push failed. The image stays built; pushing again in ${push_wait}s."
+              sleep $push_wait
+              push_attempt=$((push_attempt + 1))
+            done
+          done
+          # end of the push
+        # Inherit the five-day job limit instead of ending a long build early.
 
       - name: Upload Build Failure Report
         if: failure()
