@@ -338,8 +338,11 @@
     before, 3 others), with all of FATE including its sample suite (5866
     tests) and with the address sanitizer, in a small build of FFmpeg 9.1 on
     Linux x86_64, with stock filters. The test now runs in CI's smoke job
-    against every archive the runner can execute. The Windows build of the
-    test run of 2026-12-09, which lacks the patch, fails the same 12.
+    against every archive the runner can execute: in the two test builds of
+    2026-12-10 (runs 48430328617 and 48491910006) it passes on linux-x86_64,
+    linux-aarch64, windows-x86_64, darwin-x86_64 and darwin-arm64. The
+    Windows build of the test run of 2026-12-09, which lacks the patch,
+    fails the same 12.
   - Not covered: hardware decoding and hardware filters (unchanged: a
     hardware deinterlacer still loses its frame); a holding filter in front
     of endless padding; `overlay` and `amix` with two live inputs are mended
@@ -482,8 +485,12 @@
     lavapipe), 12 on Windows with an RTX 3070. A request in time changes the
     path the device takes (difference from the CPU 0.0078 at ggml's default,
     0.000003 with both flags, for one matrix product); a late one changes
-    nothing and says so. Compiled for Linux and with mingw; not compiled here
-    for FreeBSD, macOS and windows-aarch64.
+    nothing and says so. All seven platforms build it (test builds of
+    2026-12-10).
+  - With upscale 0.1.1 in the Windows x86_64 archive of run 48491910006, on
+    an RTX 3070: the default gives the CPU's picture to 0.0000029 and
+    reports `no_coopmat`; `gpu_exact=0` is off by 0.0092 and reports
+    `default`. Not run in a release binary: a request that comes too late.
 - CI: the upscale filter's tests also run on linux-aarch64 (#149), in the
   smoke entry on GitHub's ARM runner, the only one that executes that build:
   every model against PyTorch's pictures, on the CPU, which there is ggml's
@@ -492,7 +499,9 @@
   those builds. Before the first CI run of this step: the linux-aarch64
   archive of the test build of 2026-12-09 in an emulated ARM64 Ubuntu 24.04
   container passes the suite, 73 passed and 0 failed, at the CPU level
-  `armv8.2+dotprod+fp16+i8mm`. Real ARM hardware runs it first in CI.
+  `armv8.2+dotprod+fp16+i8mm`. On the ARM runner itself, in the test builds
+  of 2026-12-10: 73 passed with upscale 0.1.0 and 78 passed with 0.1.1, 0
+  failed.
 - CI: a push to Docker Hub that fails no longer costs a second build. The
   build command pushed the image itself, so a push that timed out counted as
   a failed build and everything was built again, on a forced rebuild without
@@ -500,14 +509,18 @@
   freebsd-x86_64 on 2026-12-10. The build now only builds; the push is its
   own step and is tried up to eight times per tag over about 35 minutes,
   with the image staying on the runner. `tests/docker-build-retry.test.sh`
-  runs the workflow's own lines with a registry that fails: 20 cases.
+  runs the workflow's own lines with a registry that fails: 20 cases. In
+  test build 48491910006 the base and all seven platforms were built once
+  and pushed at the first try.
 - CI: the smoke test unpacks a Windows archive without `unzip` when the
   runner has none. GitHub's Windows image of 2026-12-07 has no `unzip` on the
   shell's PATH: the windows-aarch64 smoke entry of the test build of
   2026-12-10 failed there before it tested anything, while windows-x86_64,
   on the image before it, unpacked. Windows' own `tar.exe` reads zip files
   and is the second way now, in the unpack step and where the stemsplit
-  check unpacks the previous release (`tests/lib/stemsplit-assets.sh`).
+  check unpacks the previous release (`tests/lib/stemsplit-assets.sh`). Run
+  here with the workflow's own step, with `unzip` and with it hidden. Not
+  yet met in CI: the Windows entries of the next run got the older image.
 - CI: the release job reports whether each archive is byte for byte the one
   the release candidate carried (a warning, never a failure). Verify RC tests
   the candidate and not the release, so this is what says the tests cover
@@ -892,9 +905,12 @@
     `lavfi.upscale.vulkan_path`: `default`, `no_coopmat`, `no_f16` or
     `no_coopmat+no_f16`, and the log says which path it is. No option
     changed and the pictures are those of 0.1.0. The test build named above
-    ran 0.1.0; 0.1.1 with the real layer is first built by a second test
-    build. The pins of the check (`tests/lib/upscale-assets.sh`) are those of
-    0.1.1: its suite has five more tests, of a video that changes size.
+    ran 0.1.0. Test build 48491910006 of 2026-12-10 built 0.1.1 against the
+    real layer on all seven platforms, and its suite passes, 78 passed and 0
+    failed, on linux-x86_64, linux-aarch64, windows-x86_64, darwin-x86_64
+    and darwin-arm64. The pins of the check (`tests/lib/upscale-assets.sh`)
+    are those of 0.1.1: its suite has five more tests, of a video that
+    changes size, one of which needs the tool's reinit patch (#150).
   - `tools/upscale-gguf` pins PyTorch 2.13.0 with torchvision 0.28.0: 2.12.1
     has CVE-2025-3000 (GHSA-rrmf-rvhw-rf47, low). The tool's self-test passes
     with them (18 of 18), the five models byte for byte the released ones.
